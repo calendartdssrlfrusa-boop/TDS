@@ -2421,10 +2421,36 @@ function parseTime(text) {
   return { start, end, rest: t };
 }
 
+// parole rivolte all'assistente, non fanno parte del titolo
+const CT_RULES = [
+  // saluti, riempitivi, cortesie
+  /(?:^|\s)(?:ciao|salve|buongiorno|buon\s*giorno|buonasera|buona\s*sera|ehi|hey|ehilà|ehila|renko|ok|okay|okei|allora|senti|ascolta|dunque|ecco|ehm|beh|bene|perfetto|scusa(?:mi)?|per\s+favore|perfavore|per\s+piacere|cortesemente|gentilmente|grazie(?:\s+mille)?|dai)(?=$|[\s,.;:!?])/gi,
+  // "puoi fissarmi", "vorrei segnare", "mi potresti mettere"
+  /(?:^|\s)(?:(?:mi|me\s+lo|me\s+la|ce\s+lo|ci|ti)\s+)?(?:puoi|potresti|riesci\s+a|vorrei|voglio|devi|dovresti|ti\s+chiedo\s+di)(?:\s+(?:(?:mi|me\s+lo|ce\s+lo|ci)\s+)?(?:fiss|segn|prenot|programm|pianific|organizz|ricord|annot|registr|impost|calendarizz|memorizz|cre|mett|aggiung|scriv|inser)(?:are|ere|ire|ar|er|ir|isc)(?:mi|melo|mela|ti|telo|ci|celo|lo|la|li)?)?(?=$|[\s,.;:!?])(?:\s+(?:di|che))?/gi,
+  // comandi: fissami, segna, me lo metti, mettimelo, aggiungi, ricordami di...
+  /(?:^|\s)(?:(?:mi|me\s+lo|me\s+la|ce\s+lo|ci)\s+)?(?:fissa|segna|prenota|programma|pianifica|organizza|ricorda|annota|registra|imposta|calendarizza|memorizza|crea|metti|aggiungi|scrivi|inserisci|rammenta)(?:(?:mi|melo|mela|ti|telo|ci|celo|lo|la|li))?(?=$|[\s,.;:!?])(?:\s+(?:di|che))?/gi,
+  // infinito con "mi" attaccato: segnarmi, fissarmi, ricordarmi, mettermi
+  /(?:^|\s)(?:fiss|segn|prenot|programm|pianific|organizz|ricord|annot|registr|impost|calendarizz|memorizz|cre|mett|aggiung|scriv|inser)(?:ar|er|ir)(?:mi|melo|mela|ti|telo|ci|celo|lo|la|li)(?=$|[\s,.;:!?])(?:\s+(?:di|che))?/gi,
+  /(?:^|\s)(?:fammi|fai|devo|dobbiamo|bisogna|c['’]è\s+da|ci\s+sarebbe\s+da)(?=$|[\s,.;:!?])(?:\s+(?:di|che))?/gi,
+  // "nel calendario", "in agenda"
+  /(?:^|\s)(?:nel|in|sul|sull['’]|nell['’]|sulla|nella)\s*(?:calendario|agenda|diario|lista)(?=$|[\s,.;:!?])/gi,
+  // "da fare", "come promemoria"
+  /(?:^|\s)(?:da\s+fare|come\s+(?:promemoria|impegno|appuntamento|nota))(?=$|[\s,.;:!?])/gi,
+];
+const GENERIC = /^(?:(?:un|una|uno|l['’]|il|la|lo|nuovo|nuova)\s+)*(appuntamento|impegno|promemoria|evento)(?=$|[\s,.;:!?])\s*/i;
+
 function cleanTitle(s) {
-  s = s.replace(/\b(?:ricordami|ricordarmi|ricorda|devo|dobbiamo|bisogna|promemoria|aggiungi|segnami|segna|metti)\b\s*(?:di|che)?/gi, ' ');
+  for (const r of CT_RULES) s = s.replace(r, ' ');
   s = s.replace(/\s+/g, ' ').replace(/^[\s,.;:–\-]+|[\s,.;:–\-]+$/g, '').trim();
-  s = s.replace(/^(?:di|da|che|per|e|a)\s+/i, '').trim();
+  // "appuntamento dal dentista" resta; "appuntamento per", "appuntamento" da solo -> "Appuntamento"
+  const g = s.match(GENERIC);
+  if (g) {
+    const rest = s.slice(g[0].length).trim();
+    if (!rest || /^(?:per|di|che|a|e)(?:\s|$)/i.test(rest) && rest.split(' ').length <= 1) s = g[1];
+    else if (/^(?:da|dal|dalla|dallo|dai|con|al|alla|allo|presso|in|a|dal\s+cliente)\b/i.test(rest)) s = g[1] + ' ' + rest;
+    else s = rest;
+  }
+  s = s.replace(/^(?:di|da|che|per|e|a|il|lo|la|i|gli|le|un|una|uno)\s+/i, '').replace(/^l['’]/i, '').replace(/\s+(?:per|di|da|che|e|a|il|la|lo|un|una)$/i, '').trim();
   return s ? s.charAt(0).toUpperCase() + s.slice(1) : '';
 }
 
