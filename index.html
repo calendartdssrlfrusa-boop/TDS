@@ -605,6 +605,22 @@ dialog::backdrop { background: rgba(15, 17, 40, .35); backdrop-filter: blur(4px)
 .q-input textarea { border-radius: 22px; }
 .chip { border-radius: 12px; }
 .chip.sel { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+/* ---- Riservato */
+#reserved-view { position: absolute; inset: 0; overflow: auto; background: var(--bg); z-index: 4; padding: 1.25rem 1.5rem 2rem; }
+.res-head { display: flex; align-items: center; gap: .75rem; flex-wrap: wrap; margin-bottom: 1rem; }
+.res-head h2 { font-size: 1.35rem; font-weight: 600; }
+.res-head input { flex: 1; min-width: 180px; max-width: 420px; border-radius: 999px; padding-left: 1rem; }
+.res-lock { max-width: 420px; margin: 8vh auto; text-align: center; display: flex; flex-direction: column; gap: .6rem; }
+.res-lock-ico { width: 84px; height: 84px; margin: 0 auto; border-radius: 50%; display: grid; place-items: center; background: var(--accent-soft, #ece9ff); color: var(--accent); }
+.res-lock-ico svg { width: 40px; height: 40px; }
+.res-card .res-actions { display: flex; gap: .4rem; flex-wrap: wrap; margin-top: .5rem; }
+.res-crumbs { display: flex; align-items: center; gap: .35rem; flex-wrap: wrap; margin-bottom: .8rem; }
+.res-list { display: flex; flex-direction: column; gap: .45rem; max-width: 900px; }
+.res-row { display: flex; align-items: center; gap: .75rem; background: var(--surface); border: 1px solid var(--line-soft); border-radius: 14px; padding: .7rem .9rem; cursor: pointer; }
+.res-row:hover { box-shadow: var(--shadow); }
+.res-row.folder { background: color-mix(in srgb, var(--accent) 7%, var(--surface)); }
+.res-ico { font-size: 1.35rem; width: 1.8rem; text-align: center; }
+@media (max-width: 720px) { #reserved-view { padding: 1rem .75rem 5rem; } }
 </style>
 </head>
 <body>
@@ -677,6 +693,7 @@ dialog::backdrop { background: rgba(15, 17, 40, .35); backdrop-filter: blur(4px)
     </select>
     <button class="alert-btn none" data-alert-btn title="Allerte" aria-label="Allerte"><span data-ico="siren"></span></button>
     <button class="icon-btn" id="clients-btn" title="Clienti" data-ico="briefcase"></button>
+    <button class="icon-btn" id="reserved-btn" title="Riservato (collegamenti, archivio, accessi)" data-ico="lock"></button>
     <button class="icon-btn" id="board-btn" title="Bacheca operatori (B)" data-ico="board"></button>
     <button class="icon-btn" id="team-btn" title="Gruppo di lavoro" data-ico="users"></button>
     <button class="avatar" id="avatar-btn" title="Account"></button>
@@ -704,6 +721,7 @@ dialog::backdrop { background: rgba(15, 17, 40, .35); backdrop-filter: blur(4px)
       <div id="search-results" hidden></div>
       <div id="board" hidden></div>
       <div id="clients-view" hidden></div>
+      <div id="reserved-view" hidden></div>
     </main>
 
     <aside class="right" id="right">
@@ -909,15 +927,23 @@ dialog::backdrop { background: rgba(15, 17, 40, .35); backdrop-filter: blur(4px)
       <h3 style="margin:.3rem 0 .4rem">Impegni con questo cliente</h3>
       <div class="cl-events" id="client-events"></div>
     </div>
+    <div id="client-reports-box" hidden>
+      <h3 style="margin:.3rem 0 .4rem">Rapportini <span class="muted small">(si creano dall'app, con la firma del cliente)</span></h3>
+      <div class="cl-events" id="client-reports"></div>
+    </div>
     <p class="msg" id="client-msg"></p>
     <div class="dialog-actions">
       <button type="button" class="btn danger" id="client-del" hidden>Elimina</button>
       <span class="spacer"></span>
+      <button type="button" class="btn" id="client-labels" hidden>🏷 Etichette QR</button>
       <button type="button" class="btn" id="client-newev" hidden><span data-ico="plus"></span> Nuovo impegno</button>
       <button type="submit" class="btn primary">Salva</button>
     </div>
   </form>
 </dialog>
+
+<!-- RISERVATO: moduli e dettagli -->
+<dialog id="res-dialog" style="width:min(460px, calc(100% - 1.5rem));height:fit-content"></dialog>
 
 <!-- IMPORTAZIONE CASSE -->
 <dialog id="import-dialog">
@@ -1744,7 +1770,7 @@ function viewTitle(view) {
 function goToday() { if (state.board) { state.boardDate = new Date(); renderBoard(); } else state.calendar.today(); }
 function goPrev() { if (state.board) { state.boardDate = addDays(state.boardDate, -1); renderBoard(); } else state.calendar.prev(); }
 function goNext() { if (state.board) { state.boardDate = addDays(state.boardDate, 1); renderBoard(); } else state.calendar.next(); }
-function showView(v) { setBoard(false); setClientsView(false); state.calendar.changeView(v); }
+function showView(v) { setBoard(false); setClientsView(false); if (state.reservedView) setReservedView(false); state.calendar.changeView(v); }
 $('#today-btn').addEventListener('click', goToday);
 $('#prev-btn').addEventListener('click', goPrev);
 $('#next-btn').addEventListener('click', goNext);
@@ -1755,10 +1781,12 @@ function renderViewsMobile() {
   const cur = state.calendar?.view.type;
   box.innerHTML = `<button type="button" data-v="board" class="${state.board ? 'active' : ''}">Bacheca operatori</button>` +
     `<button type="button" data-v="clients" class="${state.clientsView ? 'active' : ''}">Clienti</button>` +
+    `<button type="button" data-v="reserved" class="${state.reservedView ? 'active' : ''}">🔒 Riservato</button>` +
     VIEWS.map(([v, label]) => `<button type="button" data-v="${v}" class="${!state.board && v === cur ? 'active' : ''}">${label}</button>`).join('');
   $$('button', box).forEach((b) => b.addEventListener('click', () => {
     if (b.dataset.v === 'board') setBoard(true);
     else if (b.dataset.v === 'clients') setClientsView(true);
+    else if (b.dataset.v === 'reserved') setReservedView(true);
     else showView(b.dataset.v);
     setPanel('left', false);
   }));
@@ -2755,6 +2783,7 @@ function pivaOk(v) {
 
 // ---- elenco clienti (vista nella pagina principale)
 function setClientsView(on) {
+  if (on && state.reservedView) setReservedView(false);
   state.clientsView = !!on;
   if (on && state.board) { state.board = false; store.set('rc.board', false); $('#board').hidden = true; $('#board-btn').classList.remove('active'); }
   $('#clients-view').hidden = !on;
@@ -2815,6 +2844,7 @@ const CLIENT_MODES = [
   ['ITALRETAIL', 'Italretail'],
   ['late', 'Verifica scaduta'],
   ['soon', 'Verifica entro 30 gg'],
+  ['dgfe', 'DGFE quasi pieno'],
   ['orphans', 'Casse senza cliente'],
 ];
 function clientInMode(c, mode) {
@@ -2823,6 +2853,7 @@ function clientInMode(c, mode) {
   const nc = nextCheck(c.id);
   if (mode === 'late') return nc && dayDiff(nc) < 0;
   if (mode === 'soon') return nc && dayDiff(nc) >= 0 && dayDiff(nc) <= 30;
+  if (mode === 'dgfe') return devicesOf(c.id).some((d) => devState(d) !== 'none' && dgfePercent(d) >= DGFE_LIMIT);
   return true;
 }
 function clientMatches(c, f) {
@@ -2831,6 +2862,9 @@ function clientMatches(c, f) {
   return devicesOf(c.id).some((d) => d.serial.toLowerCase().includes(f) || d.model.toLowerCase().includes(f));
 }
 const isAdmin = () => state.profile?.role === 'admin';
+/** riempimento DGFE / giornale elettronico in % (0 se sconosciuto) */
+const DGFE_LIMIT = 80;
+const dgfePercent = (d) => { const m = String(d.dgfe_used || '').match(/\d+(?:[.,]\d+)?/); return m ? parseFloat(m[0].replace(',', '.')) : 0; };
 
 function renderClients() {
   const box = $('#clients-view');
@@ -2840,6 +2874,7 @@ function renderClients() {
       <div class="cl-tools">
         <button class="btn" id="cl-fill" title="Compila ragione sociale e indirizzo dei clienti a cui mancano, dall'archivio VIES">${ic('search')} Completa da P.IVA</button>
         <button class="btn" id="cl-import" hidden>${ic('plus')} Importa casse</button>
+        <button class="btn" id="cl-labels" hidden>🏷 Etichette QR</button>
         <button class="btn primary" id="cl-new">${ic('plus')} Nuovo cliente</button>
       </div></div>
       <div class="cl-filters" id="cl-filters"></div>
@@ -2850,18 +2885,20 @@ function renderClients() {
     $('#cl-search').addEventListener('input', (e) => { clientFilter = e.target.value; clientLimit = 120; renderClients(); });
     $('#cl-new').addEventListener('click', () => openClient(null));
     $('#cl-import').addEventListener('click', openImport);
+    $('#cl-labels').addEventListener('click', () => printLabels(state.clients.filter((c) => clientInMode(c, clientMode) && clientMatches(c, clientFilter.trim().toLowerCase()))));
     $('#cl-fill').addEventListener('click', fillFromVat);
     $('#fill-stop').addEventListener('click', () => { fillStop = true; });
     $('#cl-more').addEventListener('click', () => { clientLimit += 200; renderClients(); });
   }
   $('#cl-import').hidden = !isAdmin();
+  $('#cl-labels').hidden = !(state.devices.length && (clientMode !== 'all' || clientFilter.trim()) && clientMode !== 'orphans');
   const orphans = state.devices.filter((d) => !d.client_id);
   $('#cl-filters').innerHTML = '';
   for (const [k, label] of CLIENT_MODES) {
     if (k !== 'all' && !state.devices.length) continue;
     if (k === 'orphans' && !orphans.length) continue;
     const n = k === 'orphans' ? orphans.length : state.clients.filter((c) => clientInMode(c, k)).length;
-    if ((k === 'late' || k === 'soon') && !n) continue;
+    if ((k === 'late' || k === 'soon' || k === 'dgfe') && !n) continue;
     const b = document.createElement('button');
     b.type = 'button';
     b.className = clientMode === k ? 'active' : '';
@@ -2900,6 +2937,7 @@ function renderClients() {
 
   const list = state.clients.filter((c) => clientInMode(c, clientMode) && clientMatches(c, f));
   if (clientMode === 'late' || clientMode === 'soon') list.sort((a, b) => (nextCheck(a.id) || '').localeCompare(nextCheck(b.id) || ''));
+  if (clientMode === 'dgfe') list.sort((a, b) => Math.max(0, ...devicesOf(b.id).map(dgfePercent)) - Math.max(0, ...devicesOf(a.id).map(dgfePercent)));
   $('#cl-count').textContent = `${list.length} di ${state.clients.length}`;
   if (!list.length) grid.innerHTML = `<p class="muted">${state.clients.length ? 'Nessun cliente trovato.' : 'Ancora nessun cliente: premi «Nuovo cliente»' + (isAdmin() ? ' o «Importa casse».' : '.')}</p>`;
   for (const c of list.slice(0, clientLimit)) {
@@ -2931,6 +2969,499 @@ function deviceHtml(d) {
     <b>${esc(d.model || 'Cassa')}</b><span class="muted">${esc(d.serial)}</span><span class="spacer"></span>
     <span class="st ${st}">${esc(d.status || '—')}</span></div>${meta ? `<div class="dev-meta">${meta}</div>` : ''}${
     (d.extra?.avvisi || []).length ? `<div class="chk late">⚠ ${esc(d.extra.avvisi.join(' · '))}</div>` : ''}`;
+}
+
+// =====================================================================
+//  RISERVATO: collegamenti, archivio (cartelle e file), accessi cifrati
+//  Password del gruppo → chiave (PBKDF2-SHA256) → AES-256-GCM.
+//  Stessa cifratura dell'app Android: i dati si leggono da entrambe.
+// =====================================================================
+const RES_FOLDERS = ['PDF', 'Sicurezza', 'Tutorial', 'Programmi', 'Programmi/Epson', 'Programmi/RCH', 'Programmi/Italretail', 'Programmi/Altro', 'Programmi/APK'];
+const RES_SUGGESTED = [['XDealer RCH', 'https://'], ['One Italretail', 'https://']];
+const RES_CHECK = 'renko-ok';
+const RES_ITER = 210000;
+const vault = { key: null, lastUse: 0, settings: null };
+const res = { tab: 'links', q: '', folder: '', links: [], items: [], folders: [], entries: [], loaded: false };
+state.reservedView = false;
+
+const b64 = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf)));
+const unb64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+async function vaultDerive(password, saltB64, iterations) {
+  const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveKey']);
+  return crypto.subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt: unb64(saltB64), iterations },
+    base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+}
+async function vaultEncrypt(key, text) {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const data = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(text));
+  return { iv: b64(iv), data: b64(data) };
+}
+async function vaultDecrypt(key, iv, data) {
+  const out = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(iv) }, key, unb64(data));
+  return new TextDecoder().decode(out);
+}
+function vaultOpen() {
+  if (vault.key && Date.now() - vault.lastUse > 10 * 60000) vault.key = null;   // si richiude dopo 10 minuti
+  return !!vault.key;
+}
+const vaultTouch = () => { vault.lastUse = Date.now(); };
+const resMissing = (e) => /does not exist|schema cache|404|PGRST20/i.test(e?.message || e?.code || '')
+  ? 'Su Supabase manca il file SQL 011_riservato_rapportini.sql: eseguilo nell\'SQL Editor.' : (e?.message || String(e));
+
+function setReservedView(on) {
+  if (on) { if (state.board) setBoard(false); if (state.clientsView) setClientsView(false); }
+  state.reservedView = !!on;
+  $('#reserved-view').hidden = !on;
+  $('#reserved-btn').classList.toggle('active', !!on);
+  if (on) { closePopovers(); $('#title').textContent = 'Riservato'; renderReserved(); }
+  else if (state.calendar && !state.board && !state.clientsView) $('#title').textContent = viewTitle(state.calendar.view);
+}
+$('#reserved-btn').addEventListener('click', () => setReservedView(!state.reservedView));
+
+async function renderReserved() {
+  const box = $('#reserved-view');
+  if (!vaultOpen()) {
+    box.innerHTML = `<div class="res-lock"><div class="res-lock-ico">${ic('lock')}</div><h2>Riservato</h2>
+      <p class="muted">Collegamenti, archivio (PDF, tutorial, programmi) e accessi del gruppo.</p><div id="res-lock-body" class="muted">Carico…</div></div>`;
+    try {
+      const { data, error } = await sb.from('vault_settings').select('*').maybeSingle();
+      if (error) throw error;
+      vault.settings = data;
+    } catch (e) { $('#res-lock-body').innerHTML = `<p class="msg err">${esc(resMissing(e))}</p>`; return; }
+    const creating = !vault.settings;
+    const body = $('#res-lock-body');
+    if (creating && !isAdmin()) { body.textContent = 'L\'amministratore non ha ancora creato la password del Riservato.'; return; }
+    body.innerHTML = `<form id="res-lock-form" class="stack" style="max-width:340px;margin:0 auto">
+      ${creating ? '<p class="small">Crea la password del Riservato e comunicala ai colleghi. Non si può recuperare: se la perdi, gli accessi salvati non si leggono più.</p>' : ''}
+      <input type="password" name="pw" placeholder="${creating ? 'Nuova password (almeno 8 caratteri)' : 'Password del Riservato'}" autocomplete="${creating ? 'new-password' : 'current-password'}" required>
+      ${creating ? '<input type="password" name="pw2" placeholder="Ripeti la password" autocomplete="new-password" required>' : ''}
+      <button class="btn primary" type="submit">${creating ? 'Crea e apri' : 'Apri'}</button>
+      <p class="msg" id="res-lock-msg"></p></form>`;
+    const f = $('#res-lock-form');
+    setTimeout(() => f.pw.focus(), 30);
+    f.addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const msg = $('#res-lock-msg');
+      const btn = f.querySelector('button');
+      if (creating) {
+        if (f.pw.value.length < 8) { msg.textContent = 'Almeno 8 caratteri.'; return; }
+        if (f.pw.value !== f.pw2.value) { msg.textContent = 'Le due password non coincidono.'; return; }
+      }
+      btn.disabled = true; msg.className = 'msg'; msg.textContent = 'Controllo…';
+      try {
+        if (creating) await vaultSetPassword(f.pw.value);
+        else {
+          const s = vault.settings;
+          const key = await vaultDerive(f.pw.value, s.salt, s.iterations);
+          const ok = await vaultDecrypt(key, s.check_iv, s.check_data).then((t) => t === RES_CHECK).catch(() => false);
+          if (!ok) { msg.className = 'msg err'; msg.textContent = 'Password sbagliata.'; btn.disabled = false; return; }
+          vault.key = key; vaultTouch();
+        }
+        renderReserved();
+      } catch (e) { msg.className = 'msg err'; msg.textContent = resMissing(e); btn.disabled = false; }
+    });
+    return;
+  }
+  if (!box.querySelector('.res-head')) {
+    box.innerHTML = `<div class="res-head"><h2>Riservato</h2>
+        <input id="res-search" placeholder="Cerca nel Riservato…" autocomplete="off">
+        <div class="cl-tools"><button class="btn" id="res-reload">${ic('search')} Aggiorna</button>
+        <button class="btn" id="res-pw" hidden>🔑 Cambia password</button>
+        <button class="btn" id="res-close">${ic('lock')} Chiudi</button></div></div>
+      <div class="cl-filters" id="res-tabs"></div>
+      <div id="res-body"></div>`;
+    $('#res-search').addEventListener('input', (e) => { res.q = e.target.value.trim().toLowerCase(); vaultTouch(); drawReserved(); });
+    $('#res-reload').addEventListener('click', () => loadReserved(true));
+    $('#res-close').addEventListener('click', () => { vault.key = null; box.innerHTML = ''; renderReserved(); });
+    $('#res-pw').addEventListener('click', changeVaultPassword);
+  }
+  $('#res-pw').hidden = !isAdmin();
+  await loadReserved(!res.loaded);
+}
+
+async function loadReserved(force) {
+  if (force) {
+    try {
+      const [l, i, f, e] = await Promise.all([
+        sb.from('links').select('*').order('position').order('title'),
+        sb.from('archive_items').select('*').order('folder').order('name').limit(5000),
+        sb.from('archive_folders').select('path'),
+        sb.from('vault_entries').select('id,title,iv,data').order('title'),
+      ]);
+      for (const r of [l, i, f, e]) if (r.error) throw r.error;
+      res.links = l.data; res.items = i.data; res.entries = e.data;
+      res.folders = [...new Set([...RES_FOLDERS, ...f.data.map((x) => x.path)])];
+      res.loaded = true;
+    } catch (err) { $('#res-body').innerHTML = `<p class="msg err">${esc(resMissing(err))}</p>`; return; }
+  }
+  drawReserved();
+}
+
+function drawReserved() {
+  if (!vaultOpen()) { $('#reserved-view').innerHTML = ''; renderReserved(); return; }
+  const tabs = $('#res-tabs');
+  tabs.innerHTML = '';
+  for (const [k, label] of [['links', '🔗 Collegamenti'], ['archive', '🗂 Archivio'], ['access', '🔑 Accessi']]) {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = res.tab === k ? 'active' : ''; b.textContent = label;
+    b.addEventListener('click', () => { res.tab = k; vaultTouch(); drawReserved(); });
+    tabs.append(b);
+  }
+  if (res.tab === 'links') drawLinks();
+  else if (res.tab === 'archive') drawArchive();
+  else drawAccess();
+}
+
+async function entrySecret(e) {
+  vaultTouch();
+  try { return JSON.parse(await vaultDecrypt(vault.key, e.iv, e.data)); } catch (x) { return null; }
+}
+async function copyText(text, what) {
+  try { await navigator.clipboard.writeText(text); toast(`${what} copiato`); } catch (e) { toast('Copia non riuscita', true); }
+}
+const openUrl = (u) => window.open(/^[a-z]+:\/\//i.test(u) ? u : 'https://' + u, '_blank', 'noopener');
+
+// ---- collegamenti
+function drawLinks() {
+  const body = $('#res-body');
+  const list = res.links.filter((l) => !res.q || [l.title, l.url, l.note].some((x) => (x || '').toLowerCase().includes(res.q)));
+  body.innerHTML = `<div class="cl-tools" style="margin-bottom:.8rem">${isAdmin() ? `<button class="btn primary" id="lk-new">${ic('plus')} Collegamento</button>` : ''}
+    ${isAdmin() && !res.links.length ? RES_SUGGESTED.map(([t], i) => `<button class="btn" data-sug="${i}">+ ${esc(t)}</button>`).join('') : ''}</div>
+    ${!res.links.length ? '<p class="muted">Nessun collegamento.</p>' : ''}<div class="cl-grid" id="lk-grid"></div>`;
+  if (isAdmin()) {
+    $('#lk-new').addEventListener('click', () => editLink({ title: '', url: 'https://', note: '', access_id: null }));
+    $$('[data-sug]', body).forEach((b) => b.addEventListener('click', () => { const [t, u] = RES_SUGGESTED[+b.dataset.sug]; editLink({ title: t, url: u, note: '', access_id: null }); }));
+  }
+  const grid = $('#lk-grid');
+  for (const l of list) {
+    const el = document.createElement('div');
+    el.className = 'cl-card res-card';
+    const acc = res.entries.find((e) => e.id === l.access_id);
+    el.innerHTML = `<b>🔗 ${esc(l.title)}</b><div class="muted">${esc(l.url.replace(/^https?:\/\//, ''))}${l.note ? '<br>' + esc(l.note) : ''}</div>
+      <div class="res-actions">${acc ? '<button class="btn sm-btn" data-u>👤 Utente</button><button class="btn sm-btn" data-p>🔑 Password</button>' : ''}
+      ${isAdmin() ? '<button class="btn sm-btn" data-e>Modifica</button>' : ''}</div>`;
+    el.addEventListener('click', (ev) => { if (ev.target.closest('button')) return; vaultTouch(); openUrl(l.url); });
+    if (acc) {
+      el.querySelector('[data-u]').addEventListener('click', async () => { const s = await entrySecret(acc); if (s) copyText(s.user || '', 'Utente'); });
+      el.querySelector('[data-p]').addEventListener('click', async () => { const s = await entrySecret(acc); if (s) copyText(s.pass || '', 'Password'); });
+    }
+    if (isAdmin()) el.querySelector('[data-e]').addEventListener('click', () => editLink(l));
+    grid.append(el);
+  }
+}
+
+/** piccolo modulo generico nel dialog #res-dialog; restituisce i valori o null */
+function resForm(title, fields, extraBtn = null) {
+  return new Promise((resolve) => {
+    const d = $('#res-dialog');
+    d.innerHTML = `<form class="stack" method="dialog"><h2>${esc(title)}</h2>${fields.map((f) => f.type === 'select'
+      ? `<label>${esc(f.label)}<select name="${f.name}">${f.options.map(([v, t]) => `<option value="${esc(v)}" ${v === (f.value ?? '') ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>`
+      : f.type === 'textarea' ? `<label>${esc(f.label)}<textarea name="${f.name}" rows="3">${esc(f.value || '')}</textarea></label>`
+      : f.type === 'file' ? `<label>${esc(f.label)}<input type="file" name="${f.name}" multiple></label>`
+      : `<label>${esc(f.label)}<input name="${f.name}" type="${f.type || 'text'}" value="${esc(f.value || '')}" ${f.required ? 'required' : ''} autocomplete="off"></label>`).join('')}
+      <p class="msg" id="res-form-msg"></p>
+      <div class="dialog-actions">${extraBtn ? `<button type="button" class="btn danger" id="res-extra">${esc(extraBtn)}</button>` : ''}<span class="spacer"></span>
+      <button type="button" class="btn" id="res-cancel">Annulla</button><button type="submit" class="btn primary">OK</button></div></form>`;
+    const form = d.querySelector('form');
+    let done = false;
+    const finish = (v) => { if (done) return; done = true; d.close(); resolve(v); };
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const out = {};
+      for (const f of fields) out[f.name] = f.type === 'file' ? [...form[f.name].files] : form[f.name].value;
+      finish(out);
+    });
+    $('#res-cancel').addEventListener('click', () => finish(null));
+    if (extraBtn) $('#res-extra').addEventListener('click', () => finish('extra'));
+    d.addEventListener('close', () => finish(null), { once: true });
+    d.showModal();
+  });
+}
+
+async function editLink(l) {
+  const r = await resForm(l.id ? 'Modifica collegamento' : 'Nuovo collegamento', [
+    { name: 'title', label: 'Nome (es. XDealer RCH)', value: l.title, required: true },
+    { name: 'url', label: 'Indirizzo', value: l.url, required: true },
+    { name: 'note', label: 'Nota', value: l.note },
+    { name: 'access_id', label: 'Accesso collegato (pulsanti «Utente» e «Password»)', type: 'select', value: l.access_id || '', options: [['', 'Nessuno'], ...res.entries.map((e) => [e.id, e.title])] },
+  ], l.id ? 'Elimina' : null);
+  if (!r) return;
+  if (r === 'extra') {
+    if (!confirm(`Eliminare «${l.title}»?`)) return;
+    const { error } = await sb.from('links').delete().eq('id', l.id);
+    if (error) toast(resMissing(error), true);
+    return loadReserved(true);
+  }
+  let url = r.url.trim();
+  if (!/^https?:\/\//i.test(url)) url = 'https://' + url;
+  if (url.length < 12 || !url.includes('.')) { toast('Scrivi l\'indirizzo completo', true); return; }
+  const row = { title: r.title.trim(), url, note: r.note.trim(), access_id: r.access_id || null };
+  const { error } = l.id ? await sb.from('links').update(row).eq('id', l.id) : await sb.from('links').insert(row);
+  if (error) toast(resMissing(error), true);
+  loadReserved(true);
+}
+
+// ---- archivio
+const FOLDER_ICO = { pdf: '📄', sicurezza: '🛡', tutorial: '🎓', programmi: '💾', apk: '🤖', epson: '🖨', rch: '🧾', italretail: '🧾' };
+function fileIco(it) {
+  if (it.kind === 'link') return '🔗';
+  const e = (it.name.split('.').pop() || '').toLowerCase();
+  return e === 'pdf' ? '📕' : e === 'apk' ? '🤖' : /^(exe|msi)$/.test(e) ? '💿' : /^(zip|rar|7z)$/.test(e) ? '🗜'
+    : /^(mp4|mov|avi|mkv)$/.test(e) ? '🎬' : /^(jpe?g|png|gif|webp)$/.test(e) ? '🖼' : /^(docx?|odt|txt)$/.test(e) ? '📝' : /^(xlsx?|csv)$/.test(e) ? '📊' : '📎';
+}
+const sizeTxt = (b) => !b ? '' : b < 1024 ? b + ' B' : b < 1048576 ? Math.round(b / 1024) + ' KB' : (b / 1048576).toFixed(1).replace('.', ',') + ' MB';
+const safeName = (n) => n.replace(/[^A-Za-z0-9._-]+/g, '_').slice(0, 120);
+
+function drawArchive() {
+  const body = $('#res-body');
+  const cur = res.folder;
+  const pre = cur ? cur + '/' : '';
+  const searching = !!res.q;
+  const subs = searching ? [] : res.folders
+    .filter((f) => f.startsWith(pre) && f !== cur && !f.slice(pre.length).includes('/'))
+    .sort((a, b) => ((RES_FOLDERS.indexOf(a) + 1 || 999) - (RES_FOLDERS.indexOf(b) + 1 || 999)) || a.localeCompare(b));
+  const files = searching ? res.items.filter((i) => [i.name, i.note, i.folder].some((x) => (x || '').toLowerCase().includes(res.q)))
+    : res.items.filter((i) => i.folder === cur);
+  const crumbs = cur ? cur.split('/') : [];
+  body.innerHTML = `<div class="res-crumbs"><button class="btn sm-btn" data-go="">🗂 Archivio</button>${crumbs.map((p, i) =>
+      `› <button class="btn sm-btn" data-go="${esc(crumbs.slice(0, i + 1).join('/'))}">${esc(p)}</button>`).join('')}
+      <span class="spacer"></span>${isAdmin() ? `<button class="btn primary" id="ar-up">${ic('plus')} Carica file${cur ? ' qui' : ''}</button>
+      <button class="btn" id="ar-link">🔗 Collegamento</button><button class="btn" id="ar-folder">📁 Nuova cartella</button>` : ''}</div>
+    <div id="ar-prog" class="small muted"></div>
+    <div class="res-list" id="ar-list"></div>
+    ${!subs.length && !files.length ? `<p class="muted">${searching ? 'Niente trovato.' : 'Cartella vuota.'}</p>` : ''}`;
+  $$('[data-go]', body).forEach((b) => b.addEventListener('click', () => { res.folder = b.dataset.go; drawArchive(); }));
+  const list = $('#ar-list');
+  for (const f of subs) {
+    const n = res.items.filter((i) => i.folder === f || i.folder.startsWith(f + '/')).length;
+    const el = document.createElement('div');
+    el.className = 'res-row folder';
+    el.innerHTML = `<span class="res-ico">${FOLDER_ICO[f.split('/').pop().toLowerCase()] || '📁'}</span><b>${esc(f.split('/').pop())}</b><span class="spacer"></span><span class="muted small">${n || 'vuota'}</span>`;
+    el.addEventListener('click', () => { res.folder = f; vaultTouch(); drawArchive(); });
+    list.append(el);
+  }
+  for (const it of files) {
+    const el = document.createElement('div');
+    el.className = 'res-row';
+    const meta = [searching && it.folder, sizeTxt(it.size), it.created_at && new Date(it.created_at).toLocaleDateString('it-IT'), it.note].filter(Boolean).map(esc).join(' · ');
+    el.innerHTML = `<span class="res-ico">${fileIco(it)}</span><div><b>${esc(it.name)}</b>${meta ? `<div class="muted small">${meta}</div>` : ''}</div>
+      <span class="spacer"></span>${isAdmin() ? '<button class="icon-btn sm" title="Elimina" data-del>✕</button>' : ''}`;
+    el.addEventListener('click', async (ev) => {
+      vaultTouch();
+      if (ev.target.closest('[data-del]')) {
+        if (!confirm(`Eliminare «${it.name}» dall'archivio?`)) return;
+        if (it.storage_path) await sb.storage.from('archivio').remove([it.storage_path]);
+        const { error } = await sb.from('archive_items').delete().eq('id', it.id);
+        if (error) toast(resMissing(error), true);
+        return loadReserved(true);
+      }
+      if (it.kind === 'link') return openUrl(it.url);
+      const { data, error } = await sb.storage.from('archivio').createSignedUrl(it.storage_path, 600, { download: it.name });
+      if (error) return toast(resMissing(error), true);
+      window.open(data.signedUrl, '_blank', 'noopener');
+    });
+    list.append(el);
+  }
+  if (!isAdmin()) return;
+  $('#ar-up').addEventListener('click', async () => {
+    const r = await resForm('Carica file in «' + (cur || 'Archivio') + '»', [{ name: 'files', label: 'File (anche più di uno). Massimo 50 MB l\'uno con Supabase gratuito.', type: 'file' }, { name: 'note', label: 'Nota (facoltativa)' }]);
+    if (!r || r === 'extra' || !r.files.length) return;
+    const team = state.teamId;
+    const prog = $('#ar-prog');
+    for (const [i, file] of r.files.entries()) {
+      prog.textContent = `Carico ${file.name} (${i + 1}/${r.files.length})…`;
+      const path = `${team}/archivio/${(cur || 'Archivio').split('/').map(safeName).join('/')}/${crypto.randomUUID().slice(0, 8)}-${safeName(file.name)}`;
+      const up = await sb.storage.from('archivio').upload(path, file, { upsert: true, contentType: file.type || 'application/octet-stream' });
+      if (up.error) {
+        toast(`«${file.name}»: ` + (/size|large|exceed|413/i.test(up.error.message) ? 'troppo grande per Supabase (max 50 MB): mettilo su Google Drive e aggiungi un «Collegamento».' : resMissing(up.error)), true);
+        continue;
+      }
+      const { error } = await sb.from('archive_items').insert({ folder: cur || 'PDF', kind: 'file', name: file.name, storage_path: path, size: file.size, mime: file.type || '', note: r.note.trim() });
+      if (error) toast(resMissing(error), true);
+    }
+    prog.textContent = '';
+    loadReserved(true);
+  });
+  $('#ar-link').addEventListener('click', async () => {
+    const r = await resForm('Collegamento in «' + (cur || 'PDF') + '»', [
+      { name: 'name', label: 'Nome (es. Installatore RCH 2.4)', required: true },
+      { name: 'url', label: 'Indirizzo (Google Drive, OneDrive, sito…)', value: 'https://', required: true },
+      { name: 'note', label: 'Nota' }]);
+    if (!r || r === 'extra') return;
+    const { error } = await sb.from('archive_items').insert({ folder: cur || 'PDF', kind: 'link', name: r.name.trim(), url: r.url.trim(), note: r.note.trim() });
+    if (error) toast(resMissing(error), true);
+    loadReserved(true);
+  });
+  $('#ar-folder').addEventListener('click', async () => {
+    const r = await resForm('Nuova cartella' + (cur ? ' in «' + cur + '»' : ''), [{ name: 'name', label: 'Nome cartella', required: true }]);
+    if (!r || r === 'extra') return;
+    const path = (pre + r.name.trim()).split('/').map((s) => s.trim()).filter(Boolean).join('/');
+    const parts = path.split('/');
+    const rows = parts.map((_, i) => ({ team_id: state.teamId, path: parts.slice(0, i + 1).join('/') }));
+    const { error } = await sb.from('archive_folders').upsert(rows, { onConflict: 'team_id,path', ignoreDuplicates: true });
+    if (error) toast(resMissing(error), true);
+    loadReserved(true);
+  });
+}
+
+// ---- accessi
+function drawAccess() {
+  const body = $('#res-body');
+  const list = res.entries.filter((e) => !res.q || e.title.toLowerCase().includes(res.q));
+  body.innerHTML = `<p class="small muted">🔒 Utenti e password sono cifrati: su internet viaggiano illeggibili.</p>
+    ${isAdmin() ? `<div class="cl-tools" style="margin-bottom:.8rem"><button class="btn primary" id="ac-new">${ic('plus')} Accesso</button></div>` : ''}
+    ${!res.entries.length ? '<p class="muted">Nessun accesso salvato.</p>' : ''}<div class="res-list" id="ac-list"></div>`;
+  if (isAdmin()) $('#ac-new').addEventListener('click', () => editAccess(null, {}));
+  for (const e of list) {
+    const el = document.createElement('div');
+    el.className = 'res-row';
+    el.innerHTML = `<span class="res-ico">🔑</span><b>${esc(e.title)}</b><span class="spacer"></span><span class="muted small">Mostra ›</span>`;
+    el.addEventListener('click', async () => {
+      const s = await entrySecret(e);
+      if (!s) return toast('Non riesco a leggere questo accesso (password del Riservato cambiata?)', true);
+      showAccess(e, s);
+    });
+    $('#ac-list').append(el);
+  }
+}
+
+function showAccess(e, s) {
+  const d = $('#res-dialog');
+  d.innerHTML = `<div class="stack"><h2>🔑 ${esc(e.title)}</h2>
+    ${s.url ? `<div class="row" style="gap:.5rem"><span class="small" style="overflow:hidden;text-overflow:ellipsis">${esc(s.url)}</span><span class="spacer"></span><button class="btn sm-btn" id="ac-open">Apri</button></div>` : ''}
+    ${s.user ? `<div class="row" style="gap:.5rem"><b>Utente:</b> <span>${esc(s.user)}</span><span class="spacer"></span><button class="btn sm-btn" id="ac-cu">Copia</button></div>` : ''}
+    ${s.pass ? `<div class="row" style="gap:.5rem"><b>Password:</b> <span id="ac-pw">••••••••</span><span class="spacer"></span><button class="btn sm-btn" id="ac-see">Mostra</button><button class="btn sm-btn" id="ac-cp">Copia</button></div>` : ''}
+    ${s.note ? `<p class="small">${esc(s.note)}</p>` : ''}
+    <div class="dialog-actions">${isAdmin() ? '<button class="btn" id="ac-edit">Modifica</button>' : ''}<span class="spacer"></span><button class="btn primary" id="ac-x">Chiudi</button></div></div>`;
+  const on = (id, fn) => { const b = d.querySelector('#' + id); if (b) b.addEventListener('click', fn); };
+  on('ac-open', () => openUrl(s.url));
+  on('ac-cu', () => copyText(s.user, 'Utente'));
+  on('ac-cp', () => copyText(s.pass, 'Password'));
+  on('ac-see', () => { const p = d.querySelector('#ac-pw'); const show = p.textContent.startsWith('•'); p.textContent = show ? s.pass : '••••••••'; d.querySelector('#ac-see').textContent = show ? 'Nascondi' : 'Mostra'; });
+  on('ac-x', () => d.close());
+  on('ac-edit', () => { d.close(); editAccess(e, s); });
+  d.showModal();
+}
+
+async function editAccess(e, s) {
+  const r = await resForm(e ? 'Modifica accesso' : 'Nuovo accesso', [
+    { name: 'title', label: 'Nome (es. One Italretail)', value: e?.title, required: true },
+    { name: 'url', label: 'Indirizzo (facoltativo)', value: s.url },
+    { name: 'user', label: 'Utente / email', value: s.user },
+    { name: 'pass', label: 'Password', type: 'password', value: s.pass },
+    { name: 'note', label: 'Note', type: 'textarea', value: s.note },
+  ], e ? 'Elimina' : null);
+  if (!r) return;
+  if (r === 'extra') {
+    if (!confirm(`Eliminare l'accesso «${e.title}»?`)) return;
+    const { error } = await sb.from('vault_entries').delete().eq('id', e.id);
+    if (error) toast(resMissing(error), true);
+    return loadReserved(true);
+  }
+  if (!vaultOpen()) { toast('Il Riservato si è chiuso: inserisci di nuovo la password', true); return renderReserved(); }
+  vaultTouch();
+  const enc = await vaultEncrypt(vault.key, JSON.stringify({ user: r.user.trim(), pass: r.pass, url: r.url.trim(), note: r.note.trim() }));
+  const row = { title: r.title.trim(), iv: enc.iv, data: enc.data };
+  const { error } = e ? await sb.from('vault_entries').update(row).eq('id', e.id) : await sb.from('vault_entries').insert(row);
+  if (error) toast(resMissing(error), true);
+  loadReserved(true);
+}
+
+/** crea o cambia la password: ricifra tutti gli accessi, in un colpo solo (funzione vault_rekey) */
+async function vaultSetPassword(pw) {
+  const { data: all, error } = await sb.from('vault_entries').select('id,iv,data');
+  if (error) throw error;
+  if (all.length && !vault.key) throw new Error('Apri prima il Riservato con la password attuale');
+  const salt = b64(crypto.getRandomValues(new Uint8Array(16)));
+  const newKey = await vaultDerive(pw, salt, RES_ITER);
+  const check = await vaultEncrypt(newKey, RES_CHECK);
+  const entries = [];
+  for (const e of all) {
+    const plain = await vaultDecrypt(vault.key, e.iv, e.data);
+    const enc = await vaultEncrypt(newKey, plain);
+    entries.push({ id: e.id, iv: enc.iv, data: enc.data });
+  }
+  const r = await sb.rpc('vault_rekey', { p_salt: salt, p_iterations: RES_ITER, p_check_iv: check.iv, p_check_data: check.data, p_entries: entries });
+  if (r.error) throw r.error;
+  vault.key = newKey; vaultTouch();
+  res.loaded = false;
+}
+
+async function changeVaultPassword() {
+  const r = await resForm('Cambia password del Riservato', [
+    { name: 'pw', label: 'Nuova password (almeno 8 caratteri)', type: 'password', required: true },
+    { name: 'pw2', label: 'Ripeti', type: 'password', required: true }]);
+  if (!r || r === 'extra') return;
+  if (r.pw.length < 8) return toast('Almeno 8 caratteri', true);
+  if (r.pw !== r.pw2) return toast('Le due password non coincidono', true);
+  try { await vaultSetPassword(r.pw); toast('Password cambiata: comunicala ai colleghi'); loadReserved(true); }
+  catch (e) { toast(resMissing(e), true); }
+}
+
+// =====================================================================
+//  RAPPORTINI (si creano dall'app, qui si leggono) ed ETICHETTE QR
+// =====================================================================
+async function loadClientReports(c) {
+  const box = $('#client-reports');
+  $('#client-reports-box').hidden = true;
+  box.innerHTML = '';
+  const { data, error } = await sb.from('reports').select('*').eq('client_id', c.id).order('work_date', { ascending: false }).limit(100);
+  if (error || !data?.length) return;
+  $('#client-reports-box').hidden = false;
+  for (const r of data) {
+    const row = document.createElement('div');
+    row.className = 'cl-ev';
+    row.innerHTML = `<span class="muted">📝 ${itDate(r.work_date)}${r.started_at ? ' ' + esc(r.started_at) + '–' + esc(r.ended_at) : ''}</span>
+      <span>${esc((r.description || '').split('\n')[0])} <span class="muted small">· ${esc(r.author === state.user.id ? 'tu' : (state.profiles.get(r.author)?.display_name || ''))}${r.signer ? ' · firmato da ' + esc(r.signer) : ''}</span></span>`;
+    row.addEventListener('click', async () => {
+      const { data: u, error: e2 } = await sb.storage.from('archivio').createSignedUrl(r.pdf_path, 600);
+      if (e2) return toast(resMissing(e2), true);
+      window.open(u.signedUrl, '_blank', 'noopener');
+    });
+    box.append(row);
+  }
+}
+
+let qrLib = null;
+function loadQrLib() {
+  if (qrLib) return qrLib;
+  qrLib = new Promise((ok, ko) => {
+    const s = document.createElement('script');
+    s.src = 'https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js';
+    s.onload = () => ok(window.qrcode);
+    s.onerror = () => { qrLib = null; ko(new Error('Libreria QR non raggiungibile')); };
+    document.head.append(s);
+  });
+  return qrLib;
+}
+
+/** stampa le etichette QR (A4, 3 × 8 da 70 × 37 mm) per le casse dei clienti indicati */
+async function printLabels(clients) {
+  const items = [];
+  for (const c of clients) for (const d of devicesOf(c.id)) if (devState(d) !== 'none') items.push([d, c.name]);
+  if (!items.length) return toast('Nessuna cassa attiva per questi clienti', true);
+  let qrcode;
+  try { qrcode = await loadQrLib(); } catch (e) { return toast(e.message, true); }
+  const company = state.teams?.find((t) => t.id === state.teamId)?.name || 'Renko';
+  const svg = (text) => { const q = qrcode(0, 'M'); q.addData(text); q.make(); return q.createSvgTag({ cellSize: 2, margin: 0, scalable: true }); };
+  const pages = [];
+  for (let i = 0; i < items.length; i += 24) pages.push(items.slice(i, i + 24));
+  const html = `<!doctype html><html><head><meta charset="utf-8"><title>Etichette QR</title><style>
+    @page { size: A4; margin: 0; } body { margin: 0; font-family: Arial, sans-serif; }
+    .page { width: 210mm; height: 297mm; padding: 0 0 0 0; box-sizing: border-box; display: grid; grid-template-columns: repeat(3, 70mm);
+      grid-auto-rows: 37mm; align-content: center; justify-content: center; page-break-after: always; }
+    .lb { box-sizing: border-box; padding: 2.5mm; display: flex; gap: 2.5mm; align-items: center; outline: .1mm dashed #ddd; overflow: hidden; }
+    .lb svg { width: 30mm; height: 30mm; flex: none; }
+    .tx { font-size: 8.5pt; line-height: 1.25; overflow: hidden; } .tx b { display: block; font-size: 9pt; }
+    .tx small { display: block; color: #555; font-size: 6.5pt; margin-top: 1mm; }
+    .tip { font-size: 10pt; padding: 6mm; } @media print { .tip { display: none; } }
+  </style></head><body><div class="tip">${items.length} etichette su ${pages.length} fogli. Stampa al 100% (scala reale) su fogli adesivi 3×8 da 70×37 mm.</div>
+  ${pages.map((p) => `<div class="page">${p.map(([d, n]) => `<div class="lb">${svg('RENKO:DEV:' + d.serial)}<div class="tx"><b>${esc(BRAND_LABEL[d.brand] || d.brand)} ${esc(d.model || '')}</b>Matr. ${esc(d.serial)}<br>${esc(n)}<small>Assistenza: ${esc(company)}</small></div></div>`).join('')}</div>`).join('')}
+  <script>setTimeout(() => print(), 400)<\/script></body></html>`;
+  const w = window.open('', '_blank');
+  if (!w) return toast('Il browser ha bloccato la finestra: consenti i popup', true);
+  w.document.write(html);
+  w.document.close();
 }
 
 // ---- completa i clienti dalla partita IVA (archivio VIES), uno alla volta
@@ -3369,6 +3900,8 @@ async function openClient(id, preset = {}, onSaved = null) {
   const admin = state.profile?.role === 'admin';
   $('#client-del').hidden = !(c && (c.created_by === state.user.id || admin));
   $('#client-newev').hidden = !c;
+  $('#client-labels').hidden = !(c && devicesOf(c.id).length);
+  $('#client-reports-box').hidden = true;
   $('#client-events-box').hidden = true;
   const devs = c ? devicesOf(c.id) : [];
   $('#client-devices-box').hidden = !devs.length;
@@ -3377,6 +3910,7 @@ async function openClient(id, preset = {}, onSaved = null) {
     .map((d) => `<div class="dev">${deviceHtml(d)}</div>`).join('');
   $('#client-dialog').returnValue = '';
   $('#client-dialog').showModal();
+  if (c) loadClientReports(c).catch(() => {});
   if (c) {
     const { data } = await sb.from('events').select('*').eq('client_id', c.id).order('start_at', { ascending: false }).limit(60);
     const box = $('#client-events');
@@ -3402,6 +3936,7 @@ async function openClient(id, preset = {}, onSaved = null) {
 }
 
 $('#client-x').addEventListener('click', () => $('#client-dialog').close());
+$('#client-labels').addEventListener('click', () => { if (clientEditing) printLabels([clientEditing]); });
 
 // ---- Cerca su Google + Incolla dati
 // =====================================================================
@@ -3952,7 +4487,7 @@ function checkNewAlerts() {
 //  BACHECA OPERATORI (post-it: oggi + domani per ogni persona)
 // =====================================================================
 function setBoard(on) {
-  if (on) setClientsView(false);
+  if (on) { setClientsView(false); if (state.reservedView) setReservedView(false); }
   state.board = !!on;
   store.set('rc.board', state.board);
   $('#board').hidden = !state.board;
@@ -4204,6 +4739,7 @@ window.renkoBack = function () {
   if ($('#left').classList.contains('open')) { setPanel('left', false); return true; }
   if ($('#right').classList.contains('open')) { setPanel('right', false); return true; }
   if (!$('#search-results').hidden) { closeSearch(); return true; }
+  if (state.reservedView) { setReservedView(false); return true; }
   if (state.clientsView) { setClientsView(false); return true; }
   if (state.board && !QUICK) { setBoard(false); return true; }
   if (state.board && QUICK) { setQuickBoard(false); return true; }
