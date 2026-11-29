@@ -2981,7 +2981,7 @@ const RES_SUGGESTED = [['XDealer RCH', 'https://'], ['One Italretail', 'https://
 const RES_CHECK = 'renko-ok';
 const RES_ITER = 210000;
 const vault = { key: null, lastUse: 0, settings: null };
-const res = { tab: 'links', q: '', folder: '', links: [], items: [], folders: [], entries: [], loaded: false };
+const res = { tab: 'links', q: '', folder: '', links: [], items: [], folders: [], entries: [], loaded: false, drive: null };
 state.reservedView = false;
 
 const b64 = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf)));
@@ -3092,6 +3092,11 @@ async function loadReserved(force) {
       res.links = l.data; res.items = i.data; res.entries = e.data;
       res.folders = [...new Set([...RES_FOLDERS, ...f.data.map((x) => x.path)])];
       res.loaded = true;
+      if (res.drive === null) {
+        // Google Drive configurato? (funzione drive-archive)
+        const st = await sb.functions.invoke('drive-archive', { body: { action: 'status' } }).catch(() => null);
+        res.drive = !!st?.data?.drive;
+      }
     } catch (err) { $('#res-body').innerHTML = `<p class="msg err">${esc(resMissing(err))}</p>`; return; }
   }
   drawReserved();
@@ -3203,6 +3208,9 @@ async function editLink(l) {
 
 // ---- archivio
 const FOLDER_ICO = { pdf: '📄', sicurezza: '🛡', tutorial: '🎓', programmi: '💾', apk: '🤖', epson: '🖨', rch: '🧾', italretail: '🧾' };
+/** indirizzo per scaricare un file da Google Drive (anche quelli grandi, senza la pagina di avviso) */
+const driveId = (it) => String(it.storage_path || '').replace(/^drive:/, '');
+const driveDownload = (it) => `https://drive.usercontent.google.com/download?id=${encodeURIComponent(driveId(it))}&export=download&confirm=t`;
 function fileIco(it) {
   if (it.kind === 'link') return '🔗';
   const e = (it.name.split('.').pop() || '').toLowerCase();
@@ -3225,7 +3233,7 @@ function drawArchive() {
   const crumbs = cur ? cur.split('/') : [];
   body.innerHTML = `<div class="res-crumbs"><button class="btn sm-btn" data-go="">🗂 Archivio</button>${crumbs.map((p, i) =>
       `› <button class="btn sm-btn" data-go="${esc(crumbs.slice(0, i + 1).join('/'))}">${esc(p)}</button>`).join('')}
-      <span class="spacer"></span>${isAdmin() ? `<button class="btn primary" id="ar-up">${ic('plus')} Carica file${cur ? ' qui' : ''}</button>
+      <span class="spacer"></span>${isAdmin() ? `<button class="btn primary" id="ar-up">${ic('plus')} Carica file${cur ? ' qui' : ''}${res.drive ? ' (Drive)' : ''}</button>
       <button class="btn" id="ar-link">🔗 Collegamento</button><button class="btn" id="ar-folder">📁 Nuova cartella</button>` : ''}</div>
     <div id="ar-prog" class="small muted"></div>
     <div class="res-list" id="ar-list"></div>
@@ -3244,19 +3252,27 @@ function drawArchive() {
     const el = document.createElement('div');
     el.className = 'res-row';
     const meta = [searching && it.folder, sizeTxt(it.size), it.created_at && new Date(it.created_at).toLocaleDateString('it-IT'), it.note].filter(Boolean).map(esc).join(' · ');
-    el.innerHTML = `<span class="res-ico">${fileIco(it)}</span><div><b>${esc(it.name)}</b>${meta ? `<div class="muted small">${meta}</div>` : ''}</div>
-      <span class="spacer"></span>${isAdmin() ? '<button class="icon-btn sm" title="Elimina" data-del>✕</button>' : ''}`;
+    el.innerHTML = `<span class="res-ico">${fileIco(it)}</span><div><b>${esc(it.name)}</b>${it.kind === 'drive' ? ' <span class="muted small">· Drive</span>' : ''}${meta ? `<div class="muted small">${meta}</div>` : ''}</div>
+      <span class="spacer"></span>${it.kind !== 'link' ? '<button class="btn sm-btn" title="Scarica" data-dl>⬇ Scarica</button>' : ''}${isAdmin() ? '<button class="icon-btn sm" title="Elimina" data-del>✕</button>' : ''}`;
     el.addEventListener('click', async (ev) => {
       vaultTouch();
       if (ev.target.closest('[data-del]')) {
-        if (!confirm(`Eliminare «${it.name}» dall'archivio?`)) return;
+        if (!confirm(`Eliminare «${it.name}» dall'archivio${it.kind === 'drive' ? ' e da Google Drive' : ''}?`)) return;
+        if (it.kind === 'drive') {
+          const { data: r, error: e2 } = await sb.functions.invoke('drive-archive', { body: { action: 'delete', id: it.id } });
+          if (e2 || !r?.ok) toast(r?.error || resMissing(e2), true);
+          return loadReserved(true);
+        }
         if (it.storage_path) await sb.storage.from('archivio').remove([it.storage_path]);
         const { error } = await sb.from('archive_items').delete().eq('id', it.id);
         if (error) toast(resMissing(error), true);
         return loadReserved(true);
       }
       if (it.kind === 'link') return openUrl(it.url);
-      const { data, error } = await sb.storage.from('archivio').createSignedUrl(it.storage_path, 600, { download: it.name });
+      const dl = !!ev.target.closest('[data-dl]');
+      // Drive: clic = anteprima su Drive, «Scarica» = scarica il file
+      if (it.kind === 'drive') return window.open(dl ? driveDownload(it) : (it.url || driveDownload(it)), '_blank', 'noopener');
+      const { data, error } = await sb.storage.from('archivio').createSignedUrl(it.storage_path, 600, dl ? { download: it.name } : undefined);
       if (error) return toast(resMissing(error), true);
       window.open(data.signedUrl, '_blank', 'noopener');
     });
@@ -3264,12 +3280,17 @@ function drawArchive() {
   }
   if (!isAdmin()) return;
   $('#ar-up').addEventListener('click', async () => {
-    const r = await resForm('Carica file in «' + (cur || 'Archivio') + '»', [{ name: 'files', label: 'File (anche più di uno). Massimo 50 MB l\'uno con Supabase gratuito.', type: 'file' }, { name: 'note', label: 'Nota (facoltativa)' }]);
+    const r = await resForm('Carica file in «' + (cur || 'Archivio') + '»', [{ name: 'files', label: res.drive ? 'File (anche più di uno): vanno sul tuo Google Drive, nella cartella «Renko Calendar - Archivio».' : 'File (anche più di uno). Massimo 50 MB l\'uno con Supabase gratuito.', type: 'file' }, { name: 'note', label: 'Nota (facoltativa)' }]);
     if (!r || r === 'extra' || !r.files.length) return;
     const team = state.teamId;
     const prog = $('#ar-prog');
     for (const [i, file] of r.files.entries()) {
       prog.textContent = `Carico ${file.name} (${i + 1}/${r.files.length})…`;
+      if (res.drive) {
+        try { await uploadToDrive(cur || 'PDF', file, r.note.trim(), (p) => { prog.textContent = `Carico ${file.name} su Drive (${i + 1}/${r.files.length}): ${Math.round(p * 100)}%`; }); }
+        catch (e) { toast(`«${file.name}»: ${e.message || e}`, true); }
+        continue;
+      }
       const path = `${team}/archivio/${(cur || 'Archivio').split('/').map(safeName).join('/')}/${crypto.randomUUID().slice(0, 8)}-${safeName(file.name)}`;
       const up = await sb.storage.from('archivio').upload(path, file, { upsert: true, contentType: file.type || 'application/octet-stream' });
       if (up.error) {
@@ -3302,6 +3323,28 @@ function drawArchive() {
     if (error) toast(resMissing(error), true);
     loadReserved(true);
   });
+}
+
+/** carica un file DIRETTAMENTE su Google Drive (non passa da Supabase) */
+async function uploadToDrive(folder, file, note, onProgress) {
+  const mime = file.type || 'application/octet-stream';
+  const { data: st, error } = await sb.functions.invoke('drive-archive', { body: { action: 'start', folder, name: file.name, size: file.size, mime, origin: location.origin } });
+  if (error || !st?.ok) throw new Error(st?.error || resMissing(error));
+  const fileId = await new Promise((ok, ko) => {
+    const x = new XMLHttpRequest();
+    x.open('PUT', st.uploadUrl);
+    x.setRequestHeader('Content-Type', mime);
+    x.upload.onprogress = (e) => { if (e.lengthComputable) onProgress(e.loaded / e.total); };
+    x.onload = () => {
+      if (x.status >= 200 && x.status < 300) { try { ok(JSON.parse(x.responseText).id); } catch (e) { ok(null); } }
+      else ko(new Error('Google Drive ha rifiutato il file (' + x.status + ')'));
+    };
+    // risposta non leggibile (CORS) ma file arrivato: lo ritrova la funzione per nome
+    x.onerror = () => ok(null);
+    x.send(file);
+  });
+  const { data: fin, error: e2 } = await sb.functions.invoke('drive-archive', { body: { action: 'finish', folder, name: file.name, fileId, note } });
+  if (e2 || !fin?.ok) throw new Error(fin?.error || resMissing(e2));
 }
 
 // ---- accessi
