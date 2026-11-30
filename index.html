@@ -830,7 +830,9 @@ dialog::backdrop { background: rgba(15, 17, 40, .35); backdrop-filter: blur(4px)
   </form>
   <div class="q-cal">
     <div class="mini" id="q-mini"></div>
-    <div class="q-day-h"><span id="q-day-title"></span></div>
+    <div class="q-day-h"><span id="q-day-title"></span><span class="spacer"></span>
+      <button type="button" class="btn sm-btn" id="q-scope" title="Mostra gli impegni di tutto il gruppo o solo i tuoi"></button>
+      <button class="icon-btn sm" id="q-refresh" title="Aggiorna" data-ico="refresh"></button></div>
     <div id="q-day"></div>
   </div>
 </section>
@@ -1153,6 +1155,7 @@ const ICONS = {
   external: '<path d="M15 3h6v6M10 14 21 3M21 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5"/>',
   siren: '<path d="M7 18v-6a5 5 0 0 1 10 0v6"/><path d="M5 21a1 1 0 0 1-1-1v-1a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v1a1 1 0 0 1-1 1z"/><path d="M21 12h1M18.5 4.5 18 5M2 12h1M12 2v1M4.93 4.93l.71.71M12 9v4"/>',
   briefcase: '<rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2M2 13h20"/>',
+  refresh: '<path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/>',
   logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>',
 };
 const ic = (name, cls = 'ico') => `<svg class="${cls}" viewBox="0 0 24 24">${ICONS[name] || ''}</svg>`;
@@ -2253,7 +2256,7 @@ $('#fab').addEventListener('click', () => openEventDialog(null, null));
 // =====================================================================
 //  MODALITÀ RAPIDA (pannello laterale del programma PC: index.html#rapido)
 // =====================================================================
-const q = { target: null, month: new Date(), selected: new Date(), pending: null, days: new Map() };
+const q = { target: null, month: new Date(), selected: new Date(), pending: null, days: new Map(), all: store.get('rc.qall', true) };
 const WEEKDAYS = ['domenica', 'lunedì', 'martedì', 'mercoledì', 'giovedì', 'venerdì', 'sabato'];
 const NUMWORDS = { un: 1, uno: 1, una: 1, due: 2, tre: 3, quattro: 4, cinque: 5, sei: 6, sette: 7, otto: 8, nove: 9, dieci: 10 };
 const MONTH_KEYS = ['gen', 'feb', 'mar', 'apr', 'mag', 'giu', 'lug', 'ago', 'set', 'ott', 'nov', 'dic'];
@@ -2308,7 +2311,10 @@ async function checkTodayEmpty() {
   const d0 = sod(now), d1 = addDays(d0, 1);
   const { data: all, error } = await queryEvents(d0, d1);
   if (error) return;
-  const data = all.filter((ev) => ev.owner_id === state.user.id || (ev.participants || []).includes(state.user.id));
+  // come il calendario completo: tutto il gruppo (oppure solo i miei, se scelto)
+  const mine = (ev) => ev.owner_id === state.user.id || (ev.participants || []).includes(state.user.id);
+  const data = q.all ? all : all.filter(mine);
+  q.loadedAt = Date.now();
   if (data.some((ev) => occurrences(ev, d0, d1).length)) { store.set('rc.askedDay', key); return; }
   todayAsking = true;
   store.set('rc.askedDay', key);
@@ -2723,9 +2729,13 @@ function qRender() {
   $('#q-day-title').textContent = cap(dayPhrase(q.selected));
   const list = (q.days.get(dateStr(q.selected)) || []).sort((a, b) => (b.ev.all_day - a.ev.all_day) || (a.start - b.start));
   $('#q-day').innerHTML = list.length ? list.map((it) => {
-    const color = it.ev.color || state.profile?.color || '#616161';
+    const own = it.ev.owner_id === state.user.id;
+    const color = it.ev.color || (own ? state.profile?.color : state.profiles.get(it.ev.owner_id)?.color) || '#616161';
     const t = it.ev.all_day ? 'Tutto il giorno' : `${timeStr(it.start)} – ${timeStr(it.end)}`;
-    return `<div class="q-row"><span class="t">${t}</span><span><span class="dot" style="background:${color}"></span>${esc(it.ev.title)}</span></div>`;
+    const who = own ? '' : (state.profiles.get(it.ev.owner_id)?.display_name || '');
+    const cl = clientName(it.ev.client_id);
+    const extra = [cl, who].filter(Boolean).map(esc).join(' · ');
+    return `<div class="q-row"><span class="t">${t}</span><span><span class="dot" style="background:${color}"></span>${esc(it.ev.title)}${extra ? ` <span class="muted">· ${extra}</span>` : ''}</span></div>`;
   }).join('') : '<p class="muted small" style="margin:.2rem .3rem">Nessun impegno</p>';
 }
 
@@ -2757,6 +2767,19 @@ $('#q-full').addEventListener('click', () => {
   openEventDialog(null, { start, end: addMin(start, 60), allDay: false });
 });
 $('#q-open').addEventListener('click', () => window.open(BASE_URL, '_blank'));
+// tutto il gruppo / solo i miei
+function qScopeLabel() { $('#q-scope').textContent = q.all ? '👥 Tutti' : '👤 Solo miei'; }
+qScopeLabel();
+$('#q-scope').addEventListener('click', () => { q.all = !q.all; store.set('rc.qall', q.all); qScopeLabel(); qLoad(); });
+$('#q-refresh').addEventListener('click', () => qLoad().then(() => toast('Aggiornato')));
+// il pannello del programma PC resta aperto in sottofondo: quando torna visibile ricarico gli impegni,
+// e comunque ogni 2 minuti (se la connessione "in tempo reale" si fosse interrotta)
+if (QUICK) {
+  const qRefresh = () => { if (state.user && document.visibilityState === 'visible' && Date.now() - (q.loadedAt || 0) > 15000) qLoad(); };
+  document.addEventListener('visibilitychange', qRefresh);
+  window.addEventListener('focus', qRefresh);
+  setInterval(() => { if (state.user && document.visibilityState === 'visible') qLoad(); }, 120000);
+}
 $('#q-close').addEventListener('click', () => DESKTOP?.postMessage(JSON.stringify({ type: 'close' })));
 $('#q-logout').addEventListener('click', async () => {
   if (!confirm(`Disconnettere ${state.profile?.display_name || 'questo utente'}?\nPotrai accedere con un altro account.`)) return;
