@@ -621,6 +621,32 @@ dialog::backdrop { background: rgba(15, 17, 40, .35); backdrop-filter: blur(4px)
 .res-row.folder { background: color-mix(in srgb, var(--accent) 7%, var(--surface)); }
 .res-ico { font-size: 1.35rem; width: 1.8rem; text-align: center; }
 @media (max-width: 720px) { #reserved-view { padding: 1rem .75rem 5rem; } }
+
+/* ---- calendario sul telefono (sito da cellulare): scritte leggibili sopra gli eventi */
+:root { --ev-size: .82rem; }
+@media (max-width: 860px) {
+  .fc .fc-timegrid-slot { height: 34px; }
+  .fc .fc-event { font-size: var(--ev-size); }
+  .fc .fc-timegrid-event { padding: 2px 3px; border-radius: 6px; }
+  .fc .fc-timegrid-event.ev-mine, .fc .fc-h-event.ev-mine { border-left-width: 3px; }
+  .fc .fc-timegrid-event.ev-other, .fc .fc-h-event.ev-other { border-left-width: 2px; }
+  /* il titolo va a capo invece di essere tagliato con "…" */
+  .fc .ev-t, .fc .ev-s { white-space: normal; overflow-wrap: break-word; -webkit-hyphens: auto; hyphens: auto; line-height: 1.18; }
+  .fc .ev-t { display: -webkit-box; -webkit-line-clamp: 8; -webkit-box-orient: vertical; overflow: hidden; }
+  .fc .fc-timegrid-slot-label-cushion { font-size: .64rem; padding-right: .25rem; }
+  .fc .fc-col-header-cell-cushion { padding: .3rem 0 .15rem; }
+  /* riga "tutto il giorno": testo su più righe */
+  .fc .fc-daygrid-day-events .ev-t, .fc .fc-h-event .ev-t { -webkit-line-clamp: 2; }
+  /* settimana (7 colonne strette): solo il titolo, l'orario si vede dalla posizione */
+  .fc-timeGridWeek-view .fc-timegrid-event .ev-s { display: none; }
+  .fc-timeGridWeek-view .fc-event { font-size: calc(var(--ev-size) - .08rem); letter-spacing: -.01em; }
+  .fc-timeGridWeek-view .fc-timegrid-event { padding: 1px 2px; }
+  .fc-timeGridWeek-view .ev-ico { display: none; }
+  /* giorno e 3 giorni: un po' più grandi */
+  .fc-timeGridDay-view .fc-event, .fc-timeGrid3-view .fc-event { font-size: calc(var(--ev-size) + .06rem); }
+  .ev-size { display: flex; align-items: center; gap: .4rem; padding: .5rem .8rem; font-size: .9rem; }
+  .ev-size button { border: 1px solid var(--line-soft); background: var(--surface); border-radius: 999px; width: 2.4rem; height: 2.1rem; padding: 0; text-align: center; font-weight: 600; }
+}
 </style>
 </head>
 <body>
@@ -1733,7 +1759,7 @@ function eventContent(arg) {
   if (cl) owner = owner ? `${cl} · ${owner}` : cl;
   if (t.startsWith('timeGrid') && !arg.event.allDay) {
     const mins = arg.event.end ? (arg.event.end - arg.event.start) / 60000 : 60;
-    if (mins <= 45) {
+    if (mins <= 45 && !isMobile()) {
       return { html: `<div class="ev"><div class="ev-t">${lock}${rep}${esc(arg.event.title)}<span class="ev-s" style="font-weight:400">, ${esc(arg.timeText.split(' - ')[0])}${owner ? ' · ' + esc(owner) : ''}</span></div></div>` };
     }
     return { html: `<div class="ev"><div class="ev-t">${lock}${rep}${esc(arg.event.title)}</div><div class="ev-s">${esc(arg.timeText)}${owner ? ' · ' + esc(owner) : ''}</div>${p.row.location ? `<div class="ev-s">${esc(p.row.location)}</div>` : ''}</div>` };
@@ -1782,8 +1808,10 @@ function renderViewsMobile() {
   box.innerHTML = `<button type="button" data-v="board" class="${state.board ? 'active' : ''}">Bacheca operatori</button>` +
     `<button type="button" data-v="clients" class="${state.clientsView ? 'active' : ''}">Clienti</button>` +
     `<button type="button" data-v="reserved" class="${state.reservedView ? 'active' : ''}">🔒 Riservato</button>` +
-    VIEWS.map(([v, label]) => `<button type="button" data-v="${v}" class="${!state.board && v === cur ? 'active' : ''}">${label}</button>`).join('');
-  $$('button', box).forEach((b) => b.addEventListener('click', () => {
+    VIEWS.map(([v, label]) => `<button type="button" data-v="${v}" class="${!state.board && v === cur ? 'active' : ''}">${label}${v === 'timeGrid3' ? ' <span class="muted small">(consigliata)</span>' : ''}</button>`).join('') +
+    `<div class="ev-size"><span>Testo eventi</span><span class="spacer"></span><button type="button" data-size="-1" title="Più piccolo">A−</button><button type="button" data-size="1" title="Più grande">A+</button></div>`;
+  $$('[data-size]', box).forEach((b) => b.addEventListener('click', (e) => { e.stopPropagation(); setEvSize(+b.dataset.size); }));
+  $$('button[data-v]', box).forEach((b) => b.addEventListener('click', () => {
     if (b.dataset.v === 'board') setBoard(true);
     else if (b.dataset.v === 'clients') setClientsView(true);
     else if (b.dataset.v === 'reserved') setReservedView(true);
@@ -1791,6 +1819,19 @@ function renderViewsMobile() {
     setPanel('left', false);
   }));
 }
+
+/** grandezza del testo degli eventi (sul telefono), ricordata in questo browser */
+const EV_SIZES = [.74, .82, .92, 1.02, 1.14];
+function setEvSize(step) {
+  let i = EV_SIZES.indexOf(+store.get('rc.evsize', .82));
+  if (i < 0) i = 1;
+  i = Math.max(0, Math.min(EV_SIZES.length - 1, i + step));
+  store.set('rc.evsize', EV_SIZES[i]);
+  document.documentElement.style.setProperty('--ev-size', EV_SIZES[i] + 'rem');
+  state.calendar?.updateSize();
+  if (step) toast(['Testo molto piccolo', 'Testo normale', 'Testo grande', 'Testo molto grande', 'Testo grandissimo'][i]);
+}
+setEvSize(0);
 
 // ------------------------------------------------------------- mini calendario
 function renderMini() {
