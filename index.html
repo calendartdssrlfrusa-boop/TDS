@@ -594,6 +594,16 @@ dialog::backdrop { background: rgba(15, 17, 40, .35); backdrop-filter: blur(4px)
 /* bacheca */
 .sticky { border-radius: 6px 6px 22px 6px; }
 
+/* tipo di impegno (permesso, ferie, festa, malattia) */
+.kind-pick { display: flex; gap: .35rem; flex-wrap: wrap; margin: .2rem 0 .3rem; }
+.kind-pick button { border: 1px solid var(--line-soft); background: var(--surface); border-radius: 999px; padding: .3rem .7rem; font-size: .85rem; cursor: pointer; }
+.kind-pick button.active { background: var(--k, var(--accent)); border-color: var(--k, var(--accent)); color: #fff; font-weight: 600; }
+/* foto profilo */
+.avatar.photo, .st-av.photo { background-size: cover !important; background-position: center; color: transparent; }
+.mem-photo { width: 22px; height: 22px; border-radius: 50%; background-size: cover; background-position: center; flex: none; }
+.pf-photo { display: flex; align-items: center; gap: .8rem; }
+.pf-photo .pic { width: 72px; height: 72px; border-radius: 50%; background: var(--accent-soft) center/cover; display: grid; place-items: center; font-size: 1.8rem; font-weight: 600; color: #fff; flex: none; }
+
 /* pannello rapido */
 .quick { background: var(--surface); }
 .q-head { box-shadow: 0 1px 0 var(--line-soft); border-bottom: 0; }
@@ -846,6 +856,7 @@ dialog::backdrop { background: rgba(15, 17, 40, .35); backdrop-filter: blur(4px)
     </div>
     <input class="title-input" name="title" placeholder="Aggiungi titolo" required maxlength="200" autocomplete="off">
     <div class="suggest" id="ev-suggest" hidden></div>
+    <div class="kind-pick" id="kind-pick" role="radiogroup" aria-label="Tipo di impegno"></div>
 
     <div class="field-row"><span data-ico="clock"></span>
       <div class="stack" style="gap:.5rem">
@@ -1093,6 +1104,12 @@ dialog::backdrop { background: rgba(15, 17, 40, .35); backdrop-filter: blur(4px)
       <label>Nome <input name="first_name" required maxlength="40"></label>
       <label>Cognome <input name="last_name" maxlength="40"></label>
     </div>
+    <div class="pf-photo"><span class="pic" id="pf-pic"></span>
+      <div class="stack" style="gap:.4rem">
+        <label class="btn" style="cursor:pointer">📷 Scegli foto<input type="file" id="pf-file" accept="image/*" hidden></label>
+        <button type="button" class="btn" id="pf-remove">Togli foto</button>
+        <span class="muted small">La vedono solo i colleghi del gruppo.</span>
+      </div></div>
     <label>Il tuo colore (come ti vedono i colleghi)</label>
     <div class="colors" id="profile-colors"></div>
     <div class="dialog-actions"><span class="spacer"></span>
@@ -1426,8 +1443,9 @@ async function loadProfile() {
   state.profile = data;
   state.profiles.set(data.id, data);
   const av = $('#avatar-btn');
-  av.textContent = (data.display_name || '?').trim().charAt(0).toUpperCase();
-  av.style.background = data.color;
+  av.textContent = data.avatar ? '' : (data.display_name || '?').trim().charAt(0).toUpperCase();
+  av.style.background = data.avatar ? `url(${data.avatar}) center/cover` : data.color;
+  av.classList.toggle('photo', !!data.avatar);
   $('#menu-name').innerHTML = `${esc(data.display_name)}<span class="role-tag">${data.role === 'admin' ? 'Amministratore' : 'Dipendente'}</span>`;
   $('#menu-email').textContent = state.user.email || '';
   $('#mine-name').textContent = data.display_name;
@@ -1485,6 +1503,8 @@ $('#menu-profile').addEventListener('click', () => {
     $('#profile-colors').insertAdjacentHTML('afterbegin', `<label style="background:${state.profile.color}"><input type="radio" name="pcolor" value="${state.profile.color}"></label>`);
   }
   setColor($('#profile-colors'), state.profile.color);
+  pfAvatar = state.profile.avatar || null;
+  showPfPic();
   $('#profile-dialog').returnValue = '';
   $('#profile-dialog').showModal();
 });
@@ -1493,11 +1513,45 @@ $('#profile-dialog').addEventListener('close', async () => {
   const f = $('#profile-form');
   const color = $('#profile-colors input:checked')?.value || state.profile.color;
   const first = f.first_name.value.trim(), last = f.last_name.value.trim();
-  const { error } = await sb.from('profiles').update({ first_name: first, last_name: last, display_name: `${first} ${last}`.trim(), color }).eq('id', state.user.id);
+  const upd = { first_name: first, last_name: last, display_name: `${first} ${last}`.trim(), color };
+  if ((pfAvatar || null) !== (state.profile.avatar || null)) upd.avatar = pfAvatar;
+  const { error } = await sb.from('profiles').update(upd).eq('id', state.user.id);
   if (error) return toast(errText(error), true);
   await loadProfile();
   await loadMembers();
 });
+
+// ---- foto profilo: ritaglio quadrato e riduco a 192×192 (pochi KB)
+let pfAvatar = null;
+function showPfPic() {
+  const pic = $('#pf-pic');
+  const f = $('#profile-form');
+  pic.style.background = pfAvatar ? `url(${pfAvatar}) center/cover` : (state.profile?.color || 'var(--accent)');
+  pic.textContent = pfAvatar ? '' : ((f.first_name.value || state.profile?.display_name || '?').trim().charAt(0).toUpperCase());
+  $('#pf-remove').hidden = !pfAvatar;
+}
+function shrinkPhoto(file, size = 192) {
+  return new Promise((ok, ko) => {
+    const img = new Image();
+    img.onload = () => {
+      const s = Math.min(img.width, img.height);
+      const c = document.createElement('canvas');
+      c.width = c.height = size;
+      c.getContext('2d').drawImage(img, (img.width - s) / 2, (img.height - s) / 2, s, s, 0, 0, size, size);
+      URL.revokeObjectURL(img.src);
+      ok(c.toDataURL('image/jpeg', 0.82));
+    };
+    img.onerror = () => ko(new Error('Immagine non valida'));
+    img.src = URL.createObjectURL(file);
+  });
+}
+$('#pf-file').addEventListener('change', async (e) => {
+  const file = e.target.files[0];
+  e.target.value = '';
+  if (!file) return;
+  try { pfAvatar = await shrinkPhoto(file); showPfPic(); } catch (err) { toast(err.message, true); }
+});
+$('#pf-remove').addEventListener('click', () => { pfAvatar = null; showPfPic(); });
 
 $('#show-mine').addEventListener('change', (e) => {
   state.showMine = e.target.checked; store.set('rc.showMine', state.showMine);
@@ -1541,7 +1595,7 @@ async function loadMembers() {
   state.members = [];
   if (team) {
     const { data, error } = await sb.from('team_members')
-      .select('user_id, role, share_events, profile:profiles(id, display_name, first_name, last_name, color, role)')
+      .select('user_id, role, share_events, profile:profiles(id, display_name, first_name, last_name, color, role, avatar)')
       .eq('team_id', team.id);
     if (error) return toast(errText(error), true);
     state.members = data.filter((m) => m.profile);
@@ -1579,7 +1633,9 @@ function renderTeamPanel() {
       else { cb.checked ? state.hidden.delete(m.user_id) : state.hidden.add(m.user_id); store.set('rc.hidden', [...state.hidden]); }
       state.calendar?.refetchEvents();
     });
-    const dot = document.createElement('span'); dot.className = 'dot'; dot.style.background = m.profile.color;
+    const dot = document.createElement('span');
+    if (m.profile.avatar) { dot.className = 'mem-photo'; dot.style.backgroundImage = `url(${m.profile.avatar})`; dot.style.boxShadow = `0 0 0 2px ${m.profile.color}`; }
+    else { dot.className = 'dot'; dot.style.background = m.profile.color; }
     const name = document.createElement('span'); name.className = 'name'; name.textContent = m.profile.display_name + (isMe ? ' (tu)' : '');
     li.append(cb, dot, name);
     if (m.role === 'owner' || m.profile.role === 'admin') li.append(badge('admin'));
@@ -1937,14 +1993,15 @@ async function fetchEvents(info, success, failure) {
     if (mine && !state.showMine) continue;
     if (!mine && !involved && (!team.has(ev.owner_id) || state.hidden.has(ev.owner_id))) continue;
     const ownerColor = state.profiles.get(ev.owner_id)?.color || '#616161';
-    const color = mine ? (ev.color || ownerColor) : ownerColor;
+    // le assenze hanno il colore del loro tipo per tutti (si notano subito)
+    const color = KINDS[ev.kind] ? (mine && ev.color ? ev.color : KINDS[ev.kind].color) : mine ? (ev.color || ownerColor) : ownerColor;
     const strong = mine || involved;
     const bg = DARK ? mix(color, '#14151a', strong ? .55 : .72) : mix(color, '#ffffff', strong ? .80 : .90);
     const fg = DARK ? mix(color, '#ffffff', .55) : mix(color, '#000000', strong ? .50 : .40);
     for (const o of occurrences(ev, info.start, info.end)) {
       out.push({
         id: o.key ? `${ev.id}::${o.key}` : ev.id,
-        title: ev.title,
+        title: evTitle(ev),
         start: o.start, end: o.end, allDay: ev.all_day,
         backgroundColor: bg, borderColor: color, textColor: fg,
         editable: mine && !ev.repeat_freq,
@@ -2021,9 +2078,9 @@ $('#quick-form').addEventListener('submit', async (e) => {
   if (!q) return;
   const title = e.target.title.value.trim();
   if (!title) return;
-  const { error } = await sb.from('events').insert({
+  const { error } = await sb.from('events').insert(withKind({
     title, start_at: q.start.toISOString(), end_at: q.end.toISOString(), all_day: q.allDay,
-  });
+  }));
   if (error) return toast(errText(error), true);
   closePopovers();
   state.calendar.refetchEvents();
@@ -2058,7 +2115,7 @@ function openDetail(fcEvent, el) {
       <button class="icon-btn sm" data-a="copy" title="Duplica">${ic('copy')}</button>` : ''}
       <button class="icon-btn sm" data-a="close" title="Chiudi">${ic('x')}</button>
     </div>
-    <div class="pop-row title"><span class="swatch" style="background:${p.color}"></span><div>${esc(row.title)}
+    <div class="pop-row title"><span class="swatch" style="background:${p.color}"></span><div>${esc(evTitle(row))}
       <div class="pop-sub">${esc(whenText(start, end, fcEvent.allDay))}</div>
       ${rep ? `<div class="pop-sub">${esc(rep)}</div>` : ''}</div></div>
     ${row.location ? `<div class="pop-row">${ic('pin')}<div>${esc(row.location)}</div></div>` : ''}
@@ -2148,6 +2205,29 @@ function onStartChange() {
 form.start_date.addEventListener('change', onStartChange);
 form.start_time.addEventListener('change', onStartChange);
 
+let evKind = null;
+function renderKindPick() {
+  const box = $('#kind-pick');
+  box.innerHTML = [['', 'Normale', '']].concat(Object.entries(KINDS).map(([k, v]) => [k, `${v.emoji} ${v.label}`, v.color]))
+    .map(([k, label, c]) => `<button type="button" data-kind="${k}" class="${(evKind || '') === k ? 'active' : ''}" style="${c ? '--k:' + c : ''}">${label}</button>`).join('');
+  $$('[data-kind]', box).forEach((b) => b.addEventListener('click', () => setKind(b.dataset.kind || null)));
+}
+/** scelgo il tipo: titolo e "tutto il giorno" proposti (si possono cambiare: es. permesso dalle 9 alle 11) */
+function setKind(k) {
+  const prev = evKind;
+  evKind = k;
+  const labels = Object.values(KINDS).map((v) => v.label.toLowerCase());
+  const t = form.title.value.trim().toLowerCase();
+  if (k && (!t || labels.includes(t))) form.title.value = KINDS[k].label;
+  if (!k && labels.includes(t)) form.title.value = '';
+  if (k && k !== prev) {
+    form.all_day.checked = KINDS[k].allDay;
+    setTimeVisibility();
+    setColor($('#color-pick'), '');
+  }
+  renderKindPick();
+}
+
 function openEventDialog(row, sel, preset) {
   closePopovers();
   state.editing = row;
@@ -2194,6 +2274,9 @@ function openEventDialog(row, sel, preset) {
   buildColorPicker($('#color-pick'), 'ecolor', true, state.profile.color);
   setColor($('#color-pick'), src.color || '');
 
+  evKind = KINDS[src.kind] ? src.kind : null;
+  renderKindPick();
+
   $('#series-note').hidden = !(row && row.repeat_freq);
   $('#event-dialog-title').textContent = row ? 'Modifica impegno' : 'Nuovo impegno';
   $('#event-dialog').showModal();
@@ -2230,6 +2313,7 @@ form.addEventListener('submit', async (e) => {
     participants: [...evPeople],
     client_id: resolveEvClient(),
   };
+  if (evKind || state.editing?.kind) payload.kind = evKind;
   if (!freq) payload.repeat_except = [];
   $('#event-save').disabled = true;
   const { error } = state.editing
@@ -2343,9 +2427,9 @@ async function addTodayStatus(title) {
   title = cleanTitle(title) || title.trim();
   if (!title) return;
   const d0 = sod(new Date());
-  const { error } = await sb.from('events').insert({
+  const { error } = await sb.from('events').insert(withKind({
     title, start_at: d0.toISOString(), end_at: addDays(d0, 1).toISOString(), all_day: true,
-  });
+  }));
   if (error) { $('#today-msg').textContent = errText(error); return; }
   $('#today-dialog').close();
   addMsg('bot', `✓ Aggiunto per oggi, ${F_DAYLONG.format(d0)}:\n• ${title}`, 'ok');
@@ -2639,7 +2723,7 @@ async function createItems(date, items) {
     }
     return { title: it.title, start_at: d0.toISOString(), end_at: addDays(d0, 1).toISOString(), all_day: true, participants: it.participants || [], client_id: it.client_id || null };
   });
-  const { data, error } = await sb.from('events').insert(rows).select('id');
+  const { data, error } = await sb.from('events').insert(rows.map(withKind)).select('id');
   if (error) { addMsg('bot', 'Non sono riuscito a salvare: ' + errText(error)); return; }
   const lines = rows.map((r) => `• ${r.all_day ? '' : timeStr(new Date(r.start_at)) + ' '}${r.title}${r.participants.length ? ' ' + peopleText(r) : ''}${r.client_id ? ' · ' + clientName(r.client_id) : ''}`).join('\n');
   const b = addMsg('bot', `✓ ${rows.length > 1 ? 'Aggiunti' : 'Aggiunto'} per ${dayPhrase(d0)}:\n${lines}`, 'ok');
@@ -2735,7 +2819,7 @@ function qRender() {
     const who = own ? '' : (state.profiles.get(it.ev.owner_id)?.display_name || '');
     const cl = clientName(it.ev.client_id);
     const extra = [cl, who].filter(Boolean).map(esc).join(' · ');
-    return `<div class="q-row"><span class="t">${t}</span><span><span class="dot" style="background:${color}"></span>${esc(it.ev.title)}${extra ? ` <span class="muted">· ${extra}</span>` : ''}</span></div>`;
+    return `<div class="q-row"><span class="t">${t}</span><span><span class="dot" style="background:${color}"></span>${esc(evTitle(it.ev))}${extra ? ` <span class="muted">· ${extra}</span>` : ''}</span></div>`;
   }).join('') : '<p class="muted small" style="margin:.2rem .3rem">Nessun impegno</p>';
 }
 
@@ -2926,6 +3010,31 @@ function clientMatches(c, f) {
   return devicesOf(c.id).some((d) => d.serial.toLowerCase().includes(f) || d.model.toLowerCase().includes(f));
 }
 const isAdmin = () => state.profile?.role === 'admin';
+/** tipi di impegno: assenze (si possono segnare tutto il giorno o a ore) */
+const KINDS = {
+  permesso: { label: 'Permesso', emoji: '⏳', color: '#E37400', allDay: false },
+  ferie: { label: 'Ferie', emoji: '🏖️', color: '#188038', allDay: true },
+  festa: { label: 'Festa', emoji: '🎉', color: '#9334E6', allDay: true },
+  malattia: { label: 'Malattia', emoji: '🤒', color: '#D93025', allDay: true },
+};
+/** tipo riconosciuto dal titolo scritto (es. «malattia», «ferie da lunedì», «permesso dentista») */
+function kindOf(title) {
+  const t = String(title || '').trim().toLowerCase();
+  if (/^(?:in\s+)?malat/.test(t)) return 'malattia';
+  if (/^(?:in\s+)?ferie\b/.test(t)) return 'ferie';
+  if (/^permess/.test(t)) return 'permesso';
+  if (/^(?:festa|festivo|festività|festivita)\b/.test(t) && t.split(/\s+/).length <= 3) return 'festa';
+  return null;
+}
+/** aggiunge il tipo solo se c'è (così funziona anche se la patch 013 non è ancora stata eseguita) */
+const withKind = (row) => { const k = kindOf(row.title); return k ? { ...row, kind: k } : row; };
+/** titolo da mostrare: con l'emoji del tipo; la malattia ai colleghi appare solo come «Assente» */
+function evTitle(ev) {
+  const k = KINDS[ev.kind];
+  if (!k) return ev.title;
+  const hide = ev.kind === 'malattia' && ev.owner_id !== state.user?.id && !isAdmin();
+  return `${k.emoji} ${hide ? 'Assente' : ev.title}`;
+}
 /** riempimento DGFE / giornale elettronico in % (0 se sconosciuto) */
 const DGFE_LIMIT = 80;
 const dgfePercent = (d) => { const m = String(d.dgfe_used || '').match(/\d+(?:[.,]\d+)?/); return m ? parseFloat(m[0].replace(',', '.')) : 0; };
@@ -4029,7 +4138,7 @@ async function openClient(id, preset = {}, onSaved = null) {
       const row = document.createElement('div');
       row.className = 'cl-ev';
       row.innerHTML = `<span class="muted">${esc(F_DAYYEAR.format(d))}${ev.all_day ? '' : ' ' + timeStr(d)}</span>
-        <span>${esc(ev.title)} <span class="muted small">· ${esc(ev.owner_id === state.user.id ? 'tu' : (state.profiles.get(ev.owner_id)?.display_name || 'Amministrazione'))}</span></span>`;
+        <span>${esc(evTitle(ev))} <span class="muted small">· ${esc(ev.owner_id === state.user.id ? 'tu' : (state.profiles.get(ev.owner_id)?.display_name || 'Amministrazione'))}</span></span>`;
       row.addEventListener('click', () => {
         $('#client-dialog').close();
         if (QUICK) { selectDay(d); return; }
@@ -4664,7 +4773,7 @@ async function renderBoard() {
     const lock = it.ev.is_private ? ic('lock', 'ico ev-ico') : '';
     return `<li class="st-item ${cls}" data-d="${dateStr(it.start < a ? a : it.start)}">
       <span class="st-time">${timeLabel(it, a, b)}</span>
-      <span class="st-title">${lock}${esc(it.ev.title)}${it.ev.location ? `<span class="st-loc">${esc(it.ev.location)}</span>` : ''}</span></li>`;
+      <span class="st-title">${lock}${esc(evTitle(it.ev))}${it.ev.location ? `<span class="st-loc">${esc(it.ev.location)}</span>` : ''}</span></li>`;
   };
 
   const lab0 = dayLabel(d0), lab1 = dayLabel(d1);
@@ -4687,7 +4796,7 @@ async function renderBoard() {
         ${tomorrow.length ? `<ul class="st-list">${tomorrow.map((it) => itemHtml(it, d1, d2, false)).join('')}</ul>` : '<p class="st-empty" style="font-size:.78rem">Nessun impegno</p>'}</div>`;
     }
     return `<article class="sticky" style="--c:${color};--tint:${tint};--rot:${rot}deg">
-      <div class="st-head"><span class="st-av">${esc(name.trim().charAt(0).toUpperCase())}</span>
+      <div class="st-head">${state.profiles.get(op.user_id)?.avatar ? `<span class="st-av photo" style="background-image:url(${state.profiles.get(op.user_id).avatar})"></span>` : `<span class="st-av">${esc(name.trim().charAt(0).toUpperCase())}</span>`}
         <div><div class="st-name">${esc(name)}${isMe ? ' <span class="st-count">(tu)</span>' : ''}</div></div></div>
       ${body}</article>`;
   }).join('');
