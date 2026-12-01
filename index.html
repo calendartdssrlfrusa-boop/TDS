@@ -3149,7 +3149,7 @@ function deviceHtml(d) {
 //  Password del gruppo → chiave (PBKDF2-SHA256) → AES-256-GCM.
 //  Stessa cifratura dell'app Android: i dati si leggono da entrambe.
 // =====================================================================
-const RES_FOLDERS = ['PDF', 'Sicurezza', 'Tutorial', 'Programmi', 'Programmi/Epson', 'Programmi/RCH', 'Programmi/Italretail', 'Programmi/Altro', 'Programmi/APK'];
+const RES_FOLDERS = ['PDF', 'Sicurezza', 'Tutorial', 'Programmi', 'Programmi/Epson', 'Programmi/RCH', 'Programmi/Italretail', 'Programmi/Altro', 'Programmi/APK', 'Aggiornamenti app'];
 const RES_SUGGESTED = [['XDealer RCH', 'https://'], ['One Italretail', 'https://']];
 const RES_CHECK = 'renko-ok';
 const RES_ITER = 210000;
@@ -3380,7 +3380,7 @@ async function editLink(l) {
 }
 
 // ---- archivio
-const FOLDER_ICO = { pdf: '📄', sicurezza: '🛡', tutorial: '🎓', programmi: '💾', apk: '🤖', epson: '🖨', rch: '🧾', italretail: '🧾' };
+const FOLDER_ICO = { 'aggiornamenti app': '📲', pdf: '📄', sicurezza: '🛡', tutorial: '🎓', programmi: '💾', apk: '🤖', epson: '🖨', rch: '🧾', italretail: '🧾' };
 /** indirizzo per scaricare un file da Google Drive (anche quelli grandi, senza la pagina di avviso) */
 const driveId = (it) => String(it.storage_path || '').replace(/^drive:/, '');
 const driveDownload = (it) => `https://drive.usercontent.google.com/download?id=${encodeURIComponent(driveId(it))}&export=download&confirm=t`;
@@ -3408,6 +3408,7 @@ function drawArchive() {
       `› <button class="btn sm-btn" data-go="${esc(crumbs.slice(0, i + 1).join('/'))}">${esc(p)}</button>`).join('')}
       <span class="spacer"></span>${isAdmin() ? `<button class="btn primary" id="ar-up">${ic('plus')} Carica file${cur ? ' qui' : ''}${res.drive ? ' (Drive)' : ''}</button>
       <button class="btn" id="ar-link">🔗 Collegamento</button><button class="btn" id="ar-folder">📁 Nuova cartella</button>` : ''}</div>
+    ${cur === 'Aggiornamenti app' ? '<p class="small muted">📲 Carica qui il nuovo APK di Renko Calendar (es. <b>RenkoCalendar-4.3.apk</b>): le app dei colleghi mostrano «Nuova versione disponibile» e lo installano con un tocco. Lascia qui solo l\'ultima versione.</p>' : ''}
     <div id="ar-prog" class="small muted"></div>
     <div class="res-list" id="ar-list"></div>
     ${!subs.length && !files.length ? `<p class="muted">${searching ? 'Niente trovato.' : 'Cartella vuota.'}</p>` : ''}`;
