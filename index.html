@@ -594,6 +594,12 @@ dialog::backdrop { background: rgba(15, 17, 40, .35); backdrop-filter: blur(4px)
 /* bacheca */
 .sticky { border-radius: 6px 6px 22px 6px; }
 
+/* licenze software */
+.brand.prog { background: color-mix(in srgb, var(--pc) 14%, transparent); color: var(--pc); }
+.lic { display: flex; flex-direction: column; gap: .2rem; padding: .55rem .7rem; border: 1px solid var(--line-soft); border-radius: 12px; background: var(--surface); font-size: .84rem; }
+.lic.off { opacity: .6; }
+.lic .ok { color: #188038; font-weight: 600; }
+
 /* allerte: destinatari */
 .al-to { display: flex; align-items: center; gap: .4rem; flex-wrap: wrap; margin: .4rem 0; }
 .chip-btn { border: 1px solid var(--line-soft); background: var(--surface); border-radius: 999px; padding: .3rem .75rem; font-size: .85rem; cursor: pointer; }
@@ -972,6 +978,10 @@ dialog::backdrop { background: rgba(15, 17, 40, .35); backdrop-filter: blur(4px)
       <h3 style="margin:.3rem 0 .4rem">Casse / registratori</h3>
       <div class="dev-list" id="client-devices"></div>
     </div>
+    <div id="client-lic-box" hidden>
+      <h3 style="margin:.3rem 0 .4rem">Software e licenze <span class="muted small">(Lasersoft)</span></h3>
+      <div class="dev-list" id="client-lic"></div>
+    </div>
     <div id="client-events-box" hidden>
       <h3 style="margin:.3rem 0 .4rem">Impegni con questo cliente</h3>
       <div class="cl-events" id="client-events"></div>
@@ -998,12 +1008,13 @@ dialog::backdrop { background: rgba(15, 17, 40, .35); backdrop-filter: blur(4px)
 <dialog id="import-dialog">
   <form id="import-form" class="stack">
     <div class="row" style="justify-content:space-between">
-      <h2>Importa elenco casse</h2>
+      <h2>Importa casse e licenze</h2>
       <button type="button" class="icon-btn sm" id="imp-x" title="Chiudi" data-ico="x"></button>
     </div>
     <p class="small muted" style="margin:0">
       <b>RCH</b>: Excel «Informazioni di dettaglio dei device».<br>
       <b>Italretail</b>: il file CSV «Tutte le stampanti» scaricato dal portale (va bene anche il PDF «Casse Italretail per modello»).<br>
+      <b>Lasersoft</b> (MyCashUp, Gerì, Retail): dal portale Web Licensing «Esporta in XLSX» di <i>Query Licenze</i> e di <i>Export Matricole RT</i>.<br>
       Carica i file così come li scarichi: il formato viene riconosciuto da solo.<br>
       I clienti vengono creati o aggiornati per partita IVA; le casse per matricola. I dati scritti a mano non vengono sovrascritti.
     </p>
@@ -2925,6 +2936,8 @@ async function fetchAll(table, orders = ['id']) {
 
 state.devices = [];
 state.devByClient = new Map();
+state.licenses = [];
+state.licByClient = new Map();
 async function loadClients() {
   if (!state.user) return;
   try {
@@ -2933,6 +2946,15 @@ async function loadClients() {
   try {
     state.devices = await fetchAll('devices', ['serial']);
   } catch (e) { state.devices = []; }   // tabella casse non ancora creata (SQL 010)
+  try {
+    state.licenses = await fetchAll('licenses', ['number']);
+  } catch (e) { state.licenses = []; }   // tabella licenze non ancora creata (SQL 015)
+  state.licByClient = new Map();
+  for (const l of state.licenses) {
+    if (!l.client_id) continue;
+    if (!state.licByClient.has(l.client_id)) state.licByClient.set(l.client_id, []);
+    state.licByClient.get(l.client_id).push(l);
+  }
   state.devByClient = new Map();
   for (const d of state.devices) {
     if (!d.client_id) continue;
@@ -2978,6 +3000,47 @@ function devState(d) {
   return 'none';
 }
 const devicesOf = (id) => state.devByClient.get(id) || [];
+// ---- licenze software (Lasersoft: MyCashUp, Gerì, Retail…)
+const licensesOf = (id) => state.licByClient.get(id) || [];
+const PROGRAMS = { MyCashUp: '#e8710a', 'Gerì': '#1a73e8', Retail: '#188038', 'Fattura elettronica': '#9334e6', 'Connettore RT': '#5f6368', Altro: '#5f6368' };
+/** dal nome del pacchetto al programma */
+function lsProgram(pkg) {
+  const p = String(pkg || '').toLowerCase();
+  if (/my\s*cash\s*up/.test(p)) return 'MyCashUp';
+  if (/\bger[iìí]/.test(p)) return 'Gerì';
+  if (/retail/.test(p)) return 'Retail';
+  if (/fattur/.test(p)) return 'Fattura elettronica';
+  if (/connettore\s*rt|rt\s*cloud/.test(p)) return 'Connettore RT';
+  return p ? 'Altro' : '';
+}
+/** licenza attiva? (non disdetta/bloccata, non scaduta da più di un mese) */
+function licActive(l) {
+  const s = (l.status || '').toLowerCase();
+  if (/disdett|bloccat|annullat|cancell|scadut|cessat/.test(s)) return false;
+  return !(l.expiry && dayDiff(l.expiry) < -30);
+}
+function programBadges(id) {
+  const progs = [...new Set(licensesOf(id).filter(licActive).map((l) => l.program).filter((p) => p && !/^(Altro|Connettore RT|Fattura elettronica)$/.test(p)))];
+  return progs.map((p) => `<span class="brand prog" style="--pc:${PROGRAMS[p] || '#5f6368'}">💻 ${esc(p)}</span>`).join('');
+}
+function licenseHtml(l) {
+  const active = licActive(l);
+  const exp = l.expiry ? dayDiff(l.expiry) : null;
+  const expTxt = l.expiry ? `scade ${itDate(l.expiry)}${active && exp != null && exp <= 60 && exp >= 0 ? ` <b style="color:#e37400">(tra ${exp} gg)</b>` : ''}` : '';
+  const devs = (l.serials || []).map((s) => {
+    const d = state.devices.find((x) => x.serial.toUpperCase() === s.toUpperCase());
+    return d ? `${BRAND_LABEL[d.brand] || d.brand} ${esc(d.model || '')} · ${esc(s)}` : esc(s);
+  });
+  const info = [l.install_place && '📍 ' + esc(l.install_place), l.cloud_user && '☁️ ' + esc(l.cloud_user), l.last_check && 'ultimo collegamento ' + itDate(l.last_check)].filter(Boolean);
+  return `<div class="lic ${active ? '' : 'off'}">
+    <div><span class="brand prog" style="--pc:${PROGRAMS[l.program] || '#5f6368'}">${esc(l.program || 'Software')}</span>
+      <b>${esc(l.package || '')}</b></div>
+    <div class="small">Licenza <b>${esc(l.number)}</b> · <span class="${active ? 'ok' : 'muted'}">${esc(l.status || '—')}</span>${l.seats ? ` · ${l.seats} postaz.` : ''}${expTxt ? ' · ' + expTxt : ''}</div>
+    ${devs.length ? `<div class="small">🧾 Casse: ${devs.join(', ')}</div>` : ''}
+    ${info.length ? `<div class="small muted">${info.join(' · ')}</div>` : ''}
+    ${l.notes || l.cancel_reason ? `<div class="small muted">${esc([l.notes, l.cancel_reason].filter(Boolean).join(' · '))}</div>` : ''}
+  </div>`;
+}
 /** badge marca + modelli (le casse attive per prime) */
 function brandBadges(id) {
   const devs = devicesOf(id);
@@ -3019,6 +3082,10 @@ const CLIENT_MODES = [
   ['late', 'Verifica scaduta'],
   ['soon', 'Verifica entro 30 gg'],
   ['dgfe', 'DGFE quasi pieno'],
+  ['p:MyCashUp', '💻 MyCashUp'],
+  ['p:Gerì', '💻 Gerì'],
+  ['p:Retail', '💻 Retail'],
+  ['licexp', 'Licenze in scadenza (60 gg)'],
   ['orphans', 'Casse senza cliente'],
 ];
 function clientInMode(c, mode) {
@@ -3028,11 +3095,14 @@ function clientInMode(c, mode) {
   if (mode === 'late') return nc && dayDiff(nc) < 0;
   if (mode === 'soon') return nc && dayDiff(nc) >= 0 && dayDiff(nc) <= 30;
   if (mode === 'dgfe') return devicesOf(c.id).some((d) => devState(d) !== 'none' && dgfePercent(d) >= DGFE_LIMIT);
+  if (mode.startsWith('p:')) return licensesOf(c.id).some((l) => l.program === mode.slice(2) && licActive(l));
+  if (mode === 'licexp') return licensesOf(c.id).some((l) => licActive(l) && l.expiry && dayDiff(l.expiry) >= 0 && dayDiff(l.expiry) <= 60);
   return true;
 }
 function clientMatches(c, f) {
   if (!f) return true;
   if ([c.name, c.city, c.vat, c.contact, c.phone, c.email].some((x) => (x || '').toLowerCase().includes(f))) return true;
+  if (licensesOf(c.id).some((l) => [l.number, l.package, l.program, l.cloud_user, l.install_place, ...(l.serials || [])].some((x) => (x || '').toLowerCase().includes(f)))) return true;
   return devicesOf(c.id).some((d) => d.serial.toLowerCase().includes(f) || d.model.toLowerCase().includes(f));
 }
 const isAdmin = () => state.profile?.role === 'admin';
@@ -3072,7 +3142,7 @@ function renderClients() {
       <input id="cl-search" placeholder="Cerca per nome, città, P.IVA, matricola…" autocomplete="off">
       <div class="cl-tools">
         <button class="btn" id="cl-fill" title="Compila ragione sociale e indirizzo dei clienti a cui mancano, dall'archivio VIES">${ic('search')} Completa da P.IVA</button>
-        <button class="btn" id="cl-import" hidden>${ic('plus')} Importa casse</button>
+        <button class="btn" id="cl-import" hidden>${ic('plus')} Importa casse / licenze</button>
         <button class="btn" id="cl-labels" hidden>🏷 Etichette QR</button>
         <button class="btn primary" id="cl-new">${ic('plus')} Nuovo cliente</button>
       </div></div>
@@ -3094,10 +3164,11 @@ function renderClients() {
   const orphans = state.devices.filter((d) => !d.client_id);
   $('#cl-filters').innerHTML = '';
   for (const [k, label] of CLIENT_MODES) {
-    if (k !== 'all' && !state.devices.length) continue;
+    if (k !== 'all' && !state.devices.length && !state.licenses.length) continue;
+    if ((k.startsWith('p:') || k === 'licexp') && !state.licenses.length) continue;
     if (k === 'orphans' && !orphans.length) continue;
     const n = k === 'orphans' ? orphans.length : state.clients.filter((c) => clientInMode(c, k)).length;
-    if ((k === 'late' || k === 'soon' || k === 'dgfe') && !n) continue;
+    if ((k === 'late' || k === 'soon' || k === 'dgfe' || k === 'licexp' || k.startsWith('p:')) && !n) continue;
     const b = document.createElement('button');
     b.type = 'button';
     b.className = clientMode === k ? 'active' : '';
@@ -3142,7 +3213,8 @@ function renderClients() {
   for (const c of list.slice(0, clientLimit)) {
     const el = document.createElement('div');
     el.className = 'cl-card';
-    el.innerHTML = `<b>${esc(c.name)}</b>${brandBadges(c.id) ? `<div>${brandBadges(c.id)}</div>` : ''}<div class="muted">
+    const badges = brandBadges(c.id) + programBadges(c.id);
+    el.innerHTML = `<b>${esc(c.name)}</b>${badges ? `<div>${badges}</div>` : ''}<div class="muted">
       ${c.city ? esc(c.city) + (c.province ? ` (${esc(c.province)})` : '') + '<br>' : c.province ? 'Prov. ' + esc(c.province) + '<br>' : ''}
       ${c.vat ? 'P.IVA ' + esc(c.vat) + '<br>' : ''}${c.phone ? '☎ ' + esc(c.phone) : ''}${c.contact ? ' · ' + esc(c.contact) : ''}</div>${checkLabel(nextCheck(c.id))}`;
     el.addEventListener('click', () => openClient(c.id));
@@ -4052,9 +4124,102 @@ async function readImportFile(file, hint) {
   return rows;
 }
 
+// ---- LASERSOFT: export Excel/CSV del portale Web Licensing (licenze e matricole RT)
+const LS_COLS = [
+  ['number', /^(numero|licenza|numero licenza)$/i],
+  ['package', /^(pacchetto|articolo)$/i],
+  ['status', /^stato licenza$/i],
+  ['seats', /postazioni/i],
+  ['expiry', /^data scadenza$/i],
+  ['billing_date', /^data fatturazione$/i],
+  ['last_check', /ultima get license/i],
+  ['release_date', /^data rilascio$/i],
+  ['activation_date', /^data di attivazione$/i],
+  ['cloud_user', /my cloud hub/i],
+  ['activation_code', /^codice attivazione$/i],
+  ['hardware_id', /hardware/i],
+  ['linked_license', /^licenza associata$/i],
+  ['install_place', /luogo installazione/i],
+  ['auto_renew', /rinnovo automatico/i],
+  ['notes', /^note$/i],
+  ['cancel_reason', /motivo disdetta/i],
+  ['block_reason', /motivazione blocco/i],
+  ['dealer', /^rivenditore$/i],
+  ['vat', /^partita iva( cliente)?$/i],
+  ['customer', /^(cliente|cliente finale|ragione sociale)$/i],
+  ['address', /^indirizzo$/i],
+  ['zip', /^cap$/i],
+  ['city', /^citt[aà]$/i],
+  ['province', /^provincia$/i],
+  ['email', /^e-?mail$/i],
+  ['phone', /^numero telefono$/i],
+  ['mobile', /^numero cellulare$/i],
+  ['serial', /^matricola$/i],
+];
+const LS_DATES = ['expiry', 'billing_date', 'last_check', 'release_date', 'activation_date'];
+function lsHeaderIndex(aoa) {
+  return aoa.slice(0, 15).findIndex((r) => {
+    const h = (r || []).map((c) => String(c ?? '').trim());
+    return h.some((x) => /^(pacchetto|articolo)$/i.test(x)) && h.some((x) => /^(numero|licenza|numero licenza)$/i.test(x));
+  });
+}
+function lsRowsFromSheet(aoa, SSF) {
+  const hi = lsHeaderIndex(aoa);
+  if (hi < 0) return [];
+  const head = aoa[hi].map((c) => String(c ?? '').trim());
+  const idx = {};
+  for (const [k, re] of LS_COLS) { const i = head.findIndex((h) => re.test(h)); if (i >= 0) idx[k] = i; }
+  const out = [];
+  for (const r of aoa.slice(hi + 1)) {
+    if (!r) continue;
+    const get = (k) => (idx[k] == null ? '' : r[idx[k]]);
+    const number = cleanCell(get('number'));
+    if (!number || !/\d/.test(number)) continue;
+    const row = { number };
+    for (const [k] of LS_COLS) {
+      if (k === 'number' || idx[k] == null) continue;
+      row[k] = LS_DATES.includes(k) ? toDateStr(get(k), SSF) : cleanCell(get(k));
+    }
+    row.vat = (row.vat || '').replace(/\s/g, '');
+    row.phone = row.phone || row.mobile || '';
+    delete row.mobile;
+    row.serials = row.serial ? [row.serial.toUpperCase()] : [];
+    delete row.serial;
+    row.program = lsProgram(row.package);
+    out.push(row);
+  }
+  return out;
+}
+/** null se il file non è un export Lasersoft */
+async function readLasersoft(file) {
+  if (/\.pdf$/i.test(file.name)) return null;
+  const buf = await file.arrayBuffer();
+  await loadScript(XLSX_URL);
+  let sheets;
+  if (/\.(csv|txt)$/i.test(file.name)) sheets = [parseCsv(decodeText(buf))];
+  else {
+    const wb = XLSX.read(buf, { type: 'array' });
+    sheets = wb.SheetNames.map((n) => XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: true, defval: '' }));
+  }
+  if (!sheets.some((a) => lsHeaderIndex(a) >= 0)) return null;
+  return sheets.flatMap((a) => lsRowsFromSheet(a, XLSX.SSF));
+}
+/** unisce le righe della stessa licenza (es. elenco licenze + export matricole RT) */
+function mergeLic(map, r) {
+  const old = map.get(r.number);
+  if (!old) { map.set(r.number, { ...r }); return; }
+  for (const [k, v] of Object.entries(r)) {
+    if (k === 'serials') old.serials = [...new Set([...(old.serials || []), ...v])];
+    else if (v !== '' && v != null && (k !== 'package' || !old.package || /^programma|^my/i.test(v))) old[k] = v;
+  }
+  old.program = lsProgram(old.package);
+}
+
 let importRows = null;
+let importLic = null;
 function openImport() {
   importRows = null;
+  importLic = null;
   $('#import-form').reset();
   $('#imp-sum').hidden = true;
   $('#imp-prog').hidden = true;
@@ -4073,11 +4238,38 @@ async function analyzeImport() {
   try {
     // più file insieme: una riga per matricola (l'ultimo file vince)
     const bySerial = new Map();
+    const byLic = new Map();
     for (const f of files) {
-      try { for (const r of await readImportFile(f, $('#imp-brand').value)) bySerial.set(r.serial, r); }
+      try {
+        const lic = await readLasersoft(f).catch(() => null);
+        if (lic) { for (const r of lic) mergeLic(byLic, r); continue; }
+        for (const r of await readImportFile(f, $('#imp-brand').value)) bySerial.set(r.serial, r);
+      }
       catch (e) { throw new Error(`${f.name}: ${e.message || e}`); }
     }
     const rows = [...bySerial.values()];
+    const lics = [...byLic.values()];
+    importLic = lics.length ? lics : null;
+    let licHtml = '';
+    if (lics.length) {
+      const knownL = new Set(state.licenses.map((l) => l.number));
+      const byProg = {};
+      for (const l of lics) byProg[l.program || 'Altro'] = (byProg[l.program || 'Altro'] || 0) + 1;
+      const known = new Set(state.clients.map((c) => c.vat).filter(Boolean));
+      const lv = new Set(lics.map((l) => l.vat).filter((v) => /^[0-9A-Z]{11,16}$/i.test(v)));
+      licHtml = `<b>${lics.length}</b> licenze Lasersoft (${Object.entries(byProg).map(([p, n]) => `${esc(p)}: ${n}`).join(', ')})<br>
+        ${lics.filter((l) => knownL.has(l.number)).length} già presenti (verranno aggiornate) · ${lics.filter((l) => !knownL.has(l.number)).length} nuove ·
+        ${lics.reduce((n, l) => n + (l.serials?.length || 0), 0)} matricole RT collegate<br>
+        <b>${lv.size}</b> clienti (P.IVA) · ${[...lv].filter((v) => !known.has(v)).length} nuovi`;
+    }
+    if (!rows.length) {
+      importRows = null;
+      $('#imp-sum').innerHTML = licHtml || 'Nel file non ho trovato né casse né licenze.';
+      $('#imp-sum').hidden = false;
+      $('#imp-msg').textContent = '';
+      $('#imp-go').disabled = !lics.length;
+      return;
+    }
     const sum = importSummary(rows);
     if (sum.unknownBrand) throw new Error(`${sum.unknownBrand} casse senza marca riconoscibile: scegli la marca qui sopra.`);
     const existing = new Set(state.devices.map((d) => d.serial));
@@ -4087,7 +4279,7 @@ async function analyzeImport() {
     $('#imp-sum').innerHTML = `<b>${sum.total}</b> casse trovate (${Object.entries(sum.byBrand).map(([b, n]) => `${BRAND_LABEL[b] || b}: ${n}`).join(', ')})<br>
       ${rows.filter((r) => existing.has(r.serial)).length} già presenti (verranno aggiornate) · ${rows.filter((r) => !existing.has(r.serial)).length} nuove<br>
       <b>${vats.size}</b> clienti (P.IVA) · ${[...vats].filter((v) => !known.has(v)).length} nuovi<br>
-      ${rows.filter((r) => !r.vat && !r.merchant).length} casse senza cliente nell'elenco (le trovi in «Casse senza cliente»)`;
+      ${rows.filter((r) => !r.vat && !r.merchant).length} casse senza cliente nell'elenco (le trovi in «Casse senza cliente»)${licHtml ? '<hr>' + licHtml : ''}`;
     $('#imp-sum').hidden = false;
     $('#imp-msg').textContent = '';
     $('#imp-go').disabled = false;
@@ -4099,13 +4291,22 @@ $('#imp-file').addEventListener('change', analyzeImport);
 $('#imp-brand').addEventListener('change', analyzeImport);
 $('#import-form').addEventListener('submit', async (e) => {
   e.preventDefault();
-  if (!importRows) return;
-  const rows = importRows;
+  if (!importRows && !importLic) return;
+  const rows = importRows || [];
+  const lics = importLic || [];
   const prog = $('#imp-prog');
-  prog.hidden = false; prog.max = rows.length; prog.value = 0;
+  prog.hidden = false; prog.max = rows.length + lics.length; prog.value = 0;
   $('#imp-go').disabled = true;
   const tot = { new_clients: 0, updated_clients: 0, new_devices: 0, updated_devices: 0, without_client: 0 };
+  const lt = { new_licenses: 0, updated_licenses: 0, new_clients: 0, updated_clients: 0, linked_devices: 0, new_devices: 0 };
   try {
+    for (let i = 0; i < lics.length; i += 200) {
+      $('#imp-msg').textContent = `Importo le licenze… ${i}/${lics.length}`;
+      const { data, error } = await sb.rpc('import_licenses', { p_rows: lics.slice(i, i + 200) });
+      if (error) throw /import_licenses/.test(error.message || '') ? new Error('Manca la funzione su Supabase: esegui 015_licenze_lasersoft.sql.') : error;
+      for (const k in lt) lt[k] += data?.[k] || 0;
+      prog.value = Math.min(lics.length, i + 200);
+    }
     for (let i = 0; i < rows.length; i += 250) {
       $('#imp-msg').textContent = `Importo… ${i}/${rows.length}`;
       const { data, error } = await sb.rpc('import_devices', { p_rows: rows.slice(i, i + 250) });
@@ -4114,9 +4315,13 @@ $('#import-form').addEventListener('submit', async (e) => {
       prog.value = Math.min(rows.length, i + 250);
     }
     $('#imp-msg').textContent = '';
-    $('#imp-sum').innerHTML = `✓ Importazione completata<br>Casse: <b>${tot.new_devices}</b> nuove, ${tot.updated_devices} aggiornate<br>
-      Clienti: <b>${tot.new_clients}</b> nuovi, ${tot.updated_clients} completati<br>${tot.without_client} casse senza cliente`;
+    $('#imp-sum').innerHTML = `✓ Importazione completata` +
+      (rows.length ? `<br>Casse: <b>${tot.new_devices}</b> nuove, ${tot.updated_devices} aggiornate<br>
+      Clienti: <b>${tot.new_clients}</b> nuovi, ${tot.updated_clients} completati<br>${tot.without_client} casse senza cliente` : '') +
+      (lics.length ? `<br>Licenze: <b>${lt.new_licenses}</b> nuove, ${lt.updated_licenses} aggiornate<br>
+      Clienti: <b>${lt.new_clients}</b> nuovi, ${lt.updated_clients} completati · casse collegate: ${lt.linked_devices + lt.new_devices}` : '');
     importRows = null;
+    importLic = null;
     await loadClients();
   } catch (err) {
     $('#imp-msg').textContent = /import_devices|function/i.test(err.message || '') && /not find|does not exist/i.test(err.message || '')
@@ -4151,6 +4356,9 @@ async function openClient(id, preset = {}, onSaved = null) {
   $('#client-devices').innerHTML = devs
     .sort((a, b) => (devState(a) === 'none') - (devState(b) === 'none') || a.serial.localeCompare(b.serial))
     .map((d) => `<div class="dev">${deviceHtml(d)}</div>`).join('');
+  const lics = c ? [...licensesOf(c.id)].sort((a, b) => licActive(b) - licActive(a) || (b.expiry || '').localeCompare(a.expiry || '')) : [];
+  $('#client-lic-box').hidden = !lics.length;
+  $('#client-lic').innerHTML = lics.map(licenseHtml).join('');
   $('#client-dialog').returnValue = '';
   $('#client-dialog').showModal();
   if (c) loadClientReports(c).catch(() => {});
