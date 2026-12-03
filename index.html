@@ -594,6 +594,16 @@ dialog::backdrop { background: rgba(15, 17, 40, .35); backdrop-filter: blur(4px)
 /* bacheca */
 .sticky { border-radius: 6px 6px 22px 6px; }
 
+/* allerte: destinatari */
+.al-to { display: flex; align-items: center; gap: .4rem; flex-wrap: wrap; margin: .4rem 0; }
+.chip-btn { border: 1px solid var(--line-soft); background: var(--surface); border-radius: 999px; padding: .3rem .75rem; font-size: .85rem; cursor: pointer; }
+.chip-btn.active { background: #d93025; border-color: #d93025; color: #fff; font-weight: 600; }
+.al-people { display: flex; gap: .35rem; flex-wrap: wrap; margin-bottom: .4rem; }
+.al-people label { display: inline-flex; align-items: center; gap: .3rem; border: 1px solid var(--line-soft); border-radius: 999px; padding: .25rem .65rem; font-size: .85rem; cursor: pointer; }
+.al-people label:has(input:checked) { background: #fde7e5; border-color: #d93025; }
+.al-people input { margin: 0; }
+.al-for { color: #b3261e; font-weight: 600; }
+
 /* tipo di impegno (permesso, ferie, festa, malattia) */
 .kind-pick { display: flex; gap: .35rem; flex-wrap: wrap; margin: .2rem 0 .3rem; }
 .kind-pick button { border: 1px solid var(--line-soft); background: var(--surface); border-radius: 999px; padding: .3rem .7rem; font-size: .85rem; cursor: pointer; }
@@ -1023,9 +1033,15 @@ dialog::backdrop { background: rgba(15, 17, 40, .35); backdrop-filter: blur(4px)
       <button type="button" class="icon-btn sm" id="alert-x" title="Chiudi" data-ico="x"></button>
     </div>
     <form id="alert-form">
-      <textarea id="alert-text" rows="3" maxlength="1000" placeholder="Scrivi una cosa grave da far sapere a tutti… (es. manca la carta per la stampante fiscale)"></textarea>
+      <textarea id="alert-text" rows="3" maxlength="1000" placeholder="Scrivi una cosa grave da far sapere… (es. manca la carta per la stampante fiscale)"></textarea>
+      <div class="al-to">
+        <span class="small muted">A chi:</span>
+        <button type="button" class="chip-btn active" id="alert-to-all">👥 Tutti</button>
+        <button type="button" class="chip-btn" id="alert-to-some">👤 Scegli…</button>
+      </div>
+      <div class="al-people" id="alert-people" hidden></div>
       <div class="row" style="justify-content:flex-end">
-        <button class="btn primary" type="submit" style="background:#d93025;border-color:#d93025;color:#fff">Invia allerta a tutti</button>
+        <button class="btn primary" type="submit" id="alert-send" style="background:#d93025;border-color:#d93025;color:#fff">Invia allerta a tutti</button>
       </div>
     </form>
     <h3>Aperte</h3>
@@ -1782,7 +1798,17 @@ function initCalendar() {
       if (state.dimPast && arg.event.end && arg.event.end < new Date()) c.push('ev-past');
       return c;
     },
-    select: (info) => openQuick(info),
+    select: (info) => {
+      if (state.selFix) return;
+      // clic su una mezz'ora: propongo comunque 1 ora (come Google Calendar)
+      if (!info.allDay && info.end - info.start <= 30 * 60000) {
+        const end = new Date(info.start.getTime() + 3600000);
+        state.selFix = true;
+        try { state.calendar.select({ start: info.start, end, allDay: false }); } finally { state.selFix = false; }
+        info = { ...info, end };
+      }
+      openQuick(info);
+    },
     eventClick: (info) => { info.jsEvent.preventDefault(); openDetail(info.event, info.el); },
     eventDrop: moveEvent,
     eventResize: moveEvent,
@@ -3408,7 +3434,7 @@ function drawArchive() {
       `› <button class="btn sm-btn" data-go="${esc(crumbs.slice(0, i + 1).join('/'))}">${esc(p)}</button>`).join('')}
       <span class="spacer"></span>${isAdmin() ? `<button class="btn primary" id="ar-up">${ic('plus')} Carica file${cur ? ' qui' : ''}${res.drive ? ' (Drive)' : ''}</button>
       <button class="btn" id="ar-link">🔗 Collegamento</button><button class="btn" id="ar-folder">📁 Nuova cartella</button>` : ''}</div>
-    ${cur === 'Aggiornamenti app' ? '<p class="small muted">📲 Carica qui il nuovo APK di Renko Calendar (es. <b>RenkoCalendar-4.3.apk</b>): le app dei colleghi mostrano «Nuova versione disponibile» e lo installano con un tocco. Lascia qui solo l\'ultima versione.</p>' : ''}
+    ${cur === 'Aggiornamenti app' ? '<p class="small muted">📲 Carica qui il nuovo APK di Renko Calendar (es. <b>RenkoCalendar-4.3.apk</b>): le app dei colleghi mostrano «Nuova versione disponibile» e lo installano con un tocco. Lascia qui solo l\'ultima versione.<br>File troppo grande? Caricalo sul tuo Google Drive, condividilo con «Chiunque abbia il link» e qui premi <b>🔗 Collegamento</b>: come nome scrivi es. <b>RenkoCalendar-4.3.apk</b> e incolla il link di Drive.</p>' : ''}
     <div id="ar-prog" class="small muted"></div>
     <div class="res-list" id="ar-list"></div>
     ${!subs.length && !files.length ? `<p class="muted">${searching ? 'Niente trovato.' : 'Cartella vuota.'}</p>` : ''}`;
@@ -4607,6 +4633,7 @@ function alertItem(a) {
   const el = document.createElement('div');
   el.className = `al-item ${a.resolved_at ? 'done' : ''} ${old ? 'old' : ''}`;
   el.innerHTML = `<div class="al-msg">${esc(a.message)}</div>
+    ${a.recipients?.length ? `<div class="small al-for">👤 Per: ${esc(a.recipients.map((id) => id === state.user.id ? 'te' : (state.profiles.get(id)?.display_name || '?')).join(', '))}</div>` : ''}
     <div class="al-meta"><span>${esc(authorName(a.author_id))}</span>·<span class="${old ? 'al-age' : ''}">${ago(new Date(a.created_at))}</span>
       ${a.resolved_at ? `· <span>✓ risolta da ${esc(authorName(a.resolved_by))} ${ago(new Date(a.resolved_at))}</span>` : ''}
       <span class="spacer"></span>
@@ -4640,14 +4667,43 @@ function renderAlertList() {
 function openAlerts() {
   closeMenus?.();
   renderAlertList();
+  renderAlertTo();
   $('#alert-dialog').showModal();
   setTimeout(() => $('#alert-text').focus(), 30);
 }
 document.addEventListener('click', (e) => { if (e.target.closest('[data-alert-btn]')) openAlerts(); });
 $('#alert-x').addEventListener('click', () => $('#alert-dialog').close());
 
-async function sendAlert(message) {
-  const { error } = await sb.from('alerts').insert({ message: message.trim() });
+// ---- destinatari: tutti oppure persone scelte
+let alertSome = false;
+const alertPicked = () => $$('#alert-people input:checked').map((i) => i.value);
+function renderAlertTo() {
+  $('#alert-to-all').classList.toggle('active', !alertSome);
+  $('#alert-to-some').classList.toggle('active', alertSome);
+  const box = $('#alert-people');
+  box.hidden = !alertSome;
+  if (alertSome && !box.childElementCount) {
+    const people = state.members.filter((m) => m.user_id !== state.user.id)
+      .sort((a, b) => (a.profile.display_name || '').localeCompare(b.profile.display_name || ''));
+    box.innerHTML = people.length ? people.map((m) => `<label><input type="checkbox" value="${m.user_id}">
+      <span class="dot" style="background:${esc(m.profile.color || '#888')}"></span>${esc(m.profile.display_name || m.profile.email || '?')}</label>`).join('')
+      : '<span class="small muted">Nessun collega nel gruppo.</span>';
+    $$('input', box).forEach((i) => i.addEventListener('change', updateAlertSend));
+  }
+  updateAlertSend();
+}
+function updateAlertSend() {
+  const n = alertPicked().length;
+  $('#alert-send').textContent = !alertSome ? 'Invia allerta a tutti' : n ? `Invia allerta a ${n} ${n === 1 ? 'persona' : 'persone'}` : 'Scegli a chi inviarla';
+  $('#alert-send').disabled = alertSome && !n;
+}
+$('#alert-to-all').addEventListener('click', () => { alertSome = false; renderAlertTo(); });
+$('#alert-to-some').addEventListener('click', () => { alertSome = true; renderAlertTo(); });
+
+async function sendAlert(message, recipients = null) {
+  const row = { message: message.trim() };
+  if (recipients?.length) row.recipients = recipients;
+  const { error } = await sb.from('alerts').insert(row);
   if (error) return errText(error);
   await loadAlerts();
   return null;
@@ -4656,10 +4712,13 @@ $('#alert-form').addEventListener('submit', async (e) => {
   e.preventDefault();
   const txt = $('#alert-text').value.trim();
   if (!txt) return;
-  const err = await sendAlert(txt);
-  if (err) return toast(err, true);
+  const to = alertSome ? alertPicked() : null;
+  if (alertSome && !to.length) return toast('Scegli almeno una persona', true);
+  const err = await sendAlert(txt, to);
+  if (err) return toast(/recipients/.test(err) ? 'Per inviarla solo ad alcune persone esegui su Supabase il file 014_allerte_destinatari.sql' : err, true);
   $('#alert-text').value = '';
-  toast('🚨 Allerta inviata a tutto il gruppo');
+  toast(to ? `🚨 Allerta inviata a ${to.length} ${to.length === 1 ? 'persona' : 'persone'}` : '🚨 Allerta inviata a tutto il gruppo');
+  alertSome = false; $('#alert-people').innerHTML = ''; renderAlertTo();
 });
 $('#alert-text').addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) $('#alert-form').requestSubmit();
