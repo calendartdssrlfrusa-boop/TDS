@@ -334,6 +334,19 @@ input.chip { padding: .2rem .5rem; }
 #alert-popup { width: min(460px, calc(100% - 1.5rem)); height: fit-content; padding: 0; overflow: hidden; border: 3px solid #d93025; }
 #alert-popup .al-pop-head { background: #d93025; color: #fff; padding: .9rem 1.2rem; font-weight: 700; font-size: 1.1rem; display: flex; align-items: center; gap: .6rem; }
 #alert-popup .al-pop-body { padding: 1rem 1.2rem; display: flex; flex-direction: column; gap: .75rem; max-height: 60dvh; overflow: auto; }
+/* foto nelle allerte */
+.al-photo-btns { display: flex; gap: .4rem; flex-wrap: wrap; align-items: center; }
+.al-thumbs { display: flex; gap: .45rem; flex-wrap: wrap; }
+.al-thumbs:empty { display: none; }
+.al-thumb { position: relative; width: 76px; height: 76px; border-radius: 10px; overflow: hidden; border: 1px solid var(--line-soft); background: var(--surface); flex: none; cursor: zoom-in; padding: 0; }
+.al-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.al-thumb .x { position: absolute; top: 3px; right: 3px; width: 22px; height: 22px; border-radius: 50%; border: 0; background: rgba(0,0,0,.65); color: #fff; font-size: 14px; line-height: 22px; cursor: pointer; padding: 0; }
+.al-thumbs.big .al-thumb { width: 110px; height: 110px; }
+#alert-form.drop { outline: 2px dashed #d93025; outline-offset: 4px; border-radius: 10px; }
+#photo-view { width: min(1100px, calc(100% - 1rem)); max-height: calc(100dvh - 1rem); padding: 0; background: #111; border: 0; }
+#photo-view img { display: block; max-width: 100%; max-height: calc(100dvh - 4.5rem); margin: 0 auto; object-fit: contain; }
+#photo-view .pv-bar { display: flex; gap: .5rem; justify-content: space-between; align-items: center; padding: .5rem .75rem; color: #fff; }
+#photo-view .pv-bar a, #photo-view .pv-bar button { color: #fff; }
 #alert-popup .al-pop-foot { padding: 0 1.2rem 1.1rem; display: flex; gap: .5rem; justify-content: flex-end; }
 
 /* clienti */
@@ -1045,6 +1058,14 @@ dialog::backdrop { background: rgba(15, 17, 40, .35); backdrop-filter: blur(4px)
     </div>
     <form id="alert-form">
       <textarea id="alert-text" rows="3" maxlength="1000" placeholder="Scrivi una cosa grave da far sapere… (es. manca la carta per la stampante fiscale)"></textarea>
+      <div class="al-photo-btns">
+        <button type="button" class="btn small" id="alert-cam">📷 Scatta foto</button>
+        <button type="button" class="btn small" id="alert-pic">🖼️ Allega immagini</button>
+        <span class="small muted" id="alert-pic-hint">fino a 6 · puoi anche incollare (Ctrl+V) o trascinare</span>
+        <input type="file" id="alert-cam-in" accept="image/*" capture="environment" hidden>
+        <input type="file" id="alert-pic-in" accept="image/*" multiple hidden>
+      </div>
+      <div class="al-thumbs" id="alert-thumbs"></div>
       <div class="al-to">
         <span class="small muted">A chi:</span>
         <button type="button" class="chip-btn active" id="alert-to-all">👥 Tutti</button>
@@ -1060,6 +1081,18 @@ dialog::backdrop { background: rgba(15, 17, 40, .35); backdrop-filter: blur(4px)
     <h3 id="alert-done-h">Risolte negli ultimi 7 giorni</h3>
     <div class="al-list" id="alert-done"></div>
   </div>
+</dialog>
+
+<!-- foto a schermo intero -->
+<dialog id="photo-view">
+  <div class="pv-bar"><span id="pv-n" class="small"></span>
+    <span class="row" style="gap:.4rem">
+      <button type="button" class="btn small" id="pv-prev">‹</button>
+      <button type="button" class="btn small" id="pv-next">›</button>
+      <a class="btn small" id="pv-dl" target="_blank" rel="noopener">Scarica</a>
+      <button type="button" class="btn small" id="pv-x">Chiudi</button>
+    </span></div>
+  <img id="pv-img" alt="Foto">
 </dialog>
 
 <!-- ALLERTE: popup quando ne arriva una nuova -->
@@ -4841,12 +4874,14 @@ function alertItem(a) {
   const el = document.createElement('div');
   el.className = `al-item ${a.resolved_at ? 'done' : ''} ${old ? 'old' : ''}`;
   el.innerHTML = `<div class="al-msg">${esc(a.message)}</div>
+    ${a.images?.length ? '<div class="al-thumbs" data-photos></div>' : ''}
     ${a.recipients?.length ? `<div class="small al-for">👤 Per: ${esc(a.recipients.map((id) => id === state.user.id ? 'te' : (state.profiles.get(id)?.display_name || '?')).join(', '))}</div>` : ''}
     <div class="al-meta"><span>${esc(authorName(a.author_id))}</span>·<span class="${old ? 'al-age' : ''}">${ago(new Date(a.created_at))}</span>
       ${a.resolved_at ? `· <span>✓ risolta da ${esc(authorName(a.resolved_by))} ${ago(new Date(a.resolved_at))}</span>` : ''}
       <span class="spacer"></span>
       ${a.resolved_at ? '' : '<button class="btn small" data-a="ok">✓ Risolto</button>'}
       ${mine || admin ? '<button class="btn small danger" data-a="del">Elimina</button>' : ''}</div>`;
+  if (a.images?.length) fillPhotos(el.querySelector('[data-photos]'), a.images);
   el.querySelector('[data-a=ok]')?.addEventListener('click', async () => {
     const { error } = await sb.from('alerts').update({ resolved_at: new Date().toISOString(), resolved_by: state.user.id }).eq('id', a.id);
     if (error) return toast(errText(error), true);
@@ -4856,6 +4891,7 @@ function alertItem(a) {
     if (!confirm('Eliminare questa allerta?')) return;
     const { error } = await sb.from('alerts').delete().eq('id', a.id);
     if (error) return toast(errText(error), true);
+    if (a.images?.length) sb.storage.from('archivio').remove(a.images).catch(() => {});
     loadAlerts();
   });
   return el;
@@ -4908,23 +4944,144 @@ function updateAlertSend() {
 $('#alert-to-all').addEventListener('click', () => { alertSome = false; renderAlertTo(); });
 $('#alert-to-some').addEventListener('click', () => { alertSome = true; renderAlertTo(); });
 
-async function sendAlert(message, recipients = null) {
-  const row = { message: message.trim() };
+// ---- foto da allegare (rimpicciolite a max 1600 px, JPEG)
+let alertPhotos = [];
+function shrinkImage(file, max = 1600, q = 0.82) {
+  return new Promise((ok, ko) => {
+    const img = new Image();
+    img.onload = () => {
+      const k = Math.min(1, max / Math.max(img.width, img.height));
+      const c = document.createElement('canvas');
+      c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(img.src);
+      c.toBlob((b) => b ? ok(b) : ko(new Error('Immagine non valida')), 'image/jpeg', q);
+    };
+    img.onerror = () => { URL.revokeObjectURL(img.src); ko(new Error('Immagine non valida')); };
+    img.src = URL.createObjectURL(file);
+  });
+}
+async function addAlertPhotos(files) {
+  const imgs = [...files].filter((f) => /^image\//.test(f.type));
+  if (!imgs.length) return;
+  for (const f of imgs) {
+    if (alertPhotos.length >= 6) { toast('Massimo 6 foto per allerta', true); break; }
+    try { const blob = await shrinkImage(f); alertPhotos.push({ blob, url: URL.createObjectURL(blob) }); }
+    catch (e) { toast(`«${f.name || 'immagine'}»: ${e.message}`, true); }
+  }
+  drawAlertThumbs();
+}
+function drawAlertThumbs() {
+  const box = $('#alert-thumbs');
+  box.innerHTML = '';
+  alertPhotos.forEach((p, i) => {
+    const t = document.createElement('div');
+    t.className = 'al-thumb';
+    t.innerHTML = `<img src="${p.url}" alt=""><button type="button" class="x" title="Togli">×</button>`;
+    t.querySelector('img').onclick = () => showPhotos(alertPhotos.map((x) => x.url), i);
+    t.querySelector('.x').onclick = () => { URL.revokeObjectURL(p.url); alertPhotos.splice(i, 1); drawAlertThumbs(); };
+    box.append(t);
+  });
+  $('#alert-pic-hint').hidden = alertPhotos.length > 0;
+}
+function clearAlertPhotos() { alertPhotos.forEach((p) => URL.revokeObjectURL(p.url)); alertPhotos = []; drawAlertThumbs(); }
+$('#alert-cam').addEventListener('click', () => $('#alert-cam-in').click());
+$('#alert-pic').addEventListener('click', () => $('#alert-pic-in').click());
+['#alert-cam-in', '#alert-pic-in'].forEach((id) => $(id).addEventListener('change', (e) => { addAlertPhotos(e.target.files); e.target.value = ''; }));
+$('#alert-text').addEventListener('paste', (e) => {
+  const files = [...(e.clipboardData?.files || [])];
+  if (files.some((f) => /^image\//.test(f.type))) { e.preventDefault(); addAlertPhotos(files); }
+});
+{
+  const f = $('#alert-form');
+  f.addEventListener('dragover', (e) => { if ([...e.dataTransfer.types].includes('Files')) { e.preventDefault(); f.classList.add('drop'); } });
+  f.addEventListener('dragleave', () => f.classList.remove('drop'));
+  f.addEventListener('drop', (e) => { if (!e.dataTransfer.files.length) return; e.preventDefault(); f.classList.remove('drop'); addAlertPhotos(e.dataTransfer.files); });
+}
+
+// ---- foto salvate: link temporanei (1 ora) + visore
+const photoUrls = new Map();
+async function photoLinks(paths) {
+  const now = Date.now();
+  const miss = paths.filter((p) => !(photoUrls.get(p)?.exp > now));
+  if (miss.length) {
+    const { data, error } = await sb.storage.from('archivio').createSignedUrls(miss, 3600);
+    if (error) console.warn('foto:', error.message);
+    (data || []).forEach((d) => { if (d.signedUrl) photoUrls.set(d.path, { url: d.signedUrl, exp: now + 3300000 }); });
+  }
+  return paths.map((p) => photoUrls.get(p)?.url || '');
+}
+async function fillPhotos(box, paths) {
+  const urls = await photoLinks(paths);
+  box.innerHTML = '';
+  urls.forEach((u, i) => {
+    const t = document.createElement('button');
+    t.type = 'button'; t.className = 'al-thumb'; t.title = 'Apri foto';
+    t.innerHTML = u ? `<img src="${esc(u)}" alt="" loading="lazy">` : '<span class="small muted">non disponibile</span>';
+    if (u) t.onclick = () => showPhotos(urls.filter(Boolean), urls.filter(Boolean).indexOf(u));
+    box.append(t);
+  });
+}
+let pvList = [], pvIdx = 0;
+function showPhotos(list, i = 0) {
+  pvList = list; pvIdx = i;
+  drawPhoto();
+  if (!$('#photo-view').open) $('#photo-view').showModal();
+}
+function drawPhoto() {
+  const u = pvList[pvIdx];
+  $('#pv-img').src = u;
+  $('#pv-dl').href = u;
+  $('#pv-dl').download = `foto-${pvIdx + 1}.jpg`;
+  $('#pv-n').textContent = pvList.length > 1 ? `${pvIdx + 1} / ${pvList.length}` : '';
+  $('#pv-prev').hidden = $('#pv-next').hidden = pvList.length < 2;
+}
+$('#pv-prev').onclick = () => { pvIdx = (pvIdx - 1 + pvList.length) % pvList.length; drawPhoto(); };
+$('#pv-next').onclick = () => { pvIdx = (pvIdx + 1) % pvList.length; drawPhoto(); };
+$('#pv-x').onclick = () => $('#photo-view').close();
+$('#pv-img').onclick = () => $('#photo-view').close();
+$('#photo-view').addEventListener('keydown', (e) => {
+  if (e.key === 'ArrowLeft') $('#pv-prev').click();
+  if (e.key === 'ArrowRight') $('#pv-next').click();
+});
+
+async function sendAlert(message, recipients = null, photos = []) {
+  const row = { message: message.trim() || (photos.length ? '📷 Foto' : '') };
   if (recipients?.length) row.recipients = recipients;
+  const paths = [];
+  for (const [i, blob] of photos.entries()) {
+    $('#alert-send').textContent = `Carico foto ${i + 1}/${photos.length}…`;
+    const path = `${state.teamId}/allerte/${crypto.randomUUID()}.jpg`;
+    const up = await sb.storage.from('archivio').upload(path, blob, { contentType: 'image/jpeg' });
+    if (up.error) {
+      if (paths.length) sb.storage.from('archivio').remove(paths).catch(() => {});
+      return /row-level|policy|403|bucket/i.test(up.error.message)
+        ? 'Per allegare foto esegui su Supabase il file 016_allerte_foto.sql' : 'Foto non caricata: ' + up.error.message;
+    }
+    paths.push(path);
+  }
+  if (paths.length) row.images = paths;
   const { error } = await sb.from('alerts').insert(row);
-  if (error) return errText(error);
+  if (error) {
+    if (paths.length) sb.storage.from('archivio').remove(paths).catch(() => {});
+    return /images/.test(error.message || '') ? 'Per allegare foto esegui su Supabase il file 016_allerte_foto.sql' : errText(error);
+  }
   await loadAlerts();
   return null;
 }
 $('#alert-form').addEventListener('submit', async (e) => {
   e.preventDefault();
   const txt = $('#alert-text').value.trim();
-  if (!txt) return;
+  if (!txt && !alertPhotos.length) return toast('Scrivi qualcosa o allega una foto', true);
   const to = alertSome ? alertPicked() : null;
   if (alertSome && !to.length) return toast('Scegli almeno una persona', true);
-  const err = await sendAlert(txt, to);
-  if (err) return toast(/recipients/.test(err) ? 'Per inviarla solo ad alcune persone esegui su Supabase il file 014_allerte_destinatari.sql' : err, true);
+  const btn = $('#alert-send');
+  btn.disabled = true;
+  const err = await sendAlert(txt, to, alertPhotos.map((p) => p.blob));
+  btn.disabled = false;
+  if (err) { updateAlertSend(); return toast(/recipients/.test(err) ? 'Per inviarla solo ad alcune persone esegui su Supabase il file 014_allerte_destinatari.sql' : err, true); }
   $('#alert-text').value = '';
+  clearAlertPhotos();
   toast(to ? `🚨 Allerta inviata a ${to.length} ${to.length === 1 ? 'persona' : 'persone'}` : '🚨 Allerta inviata a tutto il gruppo');
   alertSome = false; $('#alert-people').innerHTML = ''; renderAlertTo();
 });
@@ -4943,8 +5100,9 @@ function checkNewAlerts() {
     if (notified.has(a.id)) continue;
     notified.add(a.id);
     const title = `🚨 ALLERTA da ${authorName(a.author_id)}`;
-    if (DESKTOP) DESKTOP.postMessage(JSON.stringify({ type: 'notify', title, body: a.message }));
-    else if ('Notification' in window && Notification.permission === 'granted') { try { new Notification(title, { body: a.message, tag: 'al-' + a.id, requireInteraction: true }); } catch {} }
+    const nb = a.images?.length ? `${a.message}\n📷 ${a.images.length} foto` : a.message;
+    if (DESKTOP) DESKTOP.postMessage(JSON.stringify({ type: 'notify', title, body: nb }));
+    else if ('Notification' in window && Notification.permission === 'granted') { try { new Notification(title, { body: nb, tag: 'al-' + a.id, requireInteraction: true }); } catch {} }
   }
   store.set('rc.alertsNotified', [...notified].slice(-300));
   DESKTOP?.postMessage(JSON.stringify({ type: 'show' }));
@@ -4955,7 +5113,9 @@ function checkNewAlerts() {
   fresh.forEach((a) => {
     const el = document.createElement('div');
     el.innerHTML = `<div class="al-msg" style="font-size:1.05rem">${esc(a.message)}</div>
+      ${a.images?.length ? '<div class="al-thumbs big" data-photos style="margin-top:.5rem"></div>' : ''}
       <div class="al-meta">${esc(authorName(a.author_id))} · ${ago(new Date(a.created_at))}</div>`;
+    if (a.images?.length) fillPhotos(el.querySelector('[data-photos]'), a.images);
     body.append(el);
   });
   const markSeen = () => {
