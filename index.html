@@ -1181,6 +1181,7 @@ dialog::backdrop { background: rgba(15, 17, 40, .35); backdrop-filter: blur(4px)
       <a class="btn" id="mv-open" target="_blank" rel="noopener">Apri in un'altra scheda</a>
       <button type="button" class="btn" id="mv-acc">👁 Accettato</button>
       <button type="button" class="btn" id="mv-fat" style="background:#1e8e3e;border-color:#1e8e3e;color:#fff">💶 Fatturato</button>
+      <button type="button" class="btn danger" id="mv-del">Elimina</button>
       <button type="button" class="icon-btn sm" id="mv-x" title="Chiudi" data-ico="x"></button>
     </div>
   </div>
@@ -5668,8 +5669,10 @@ function drawMandView() {
         ${st === 'nuovo' ? '<button class="btn small" data-s="accettato">👁 Accettato</button>' : ''}
         ${st !== 'fatturato' ? '<button class="btn small" data-s="fatturato">💶 Fatturato</button>' : ''}
         ${st !== 'nuovo' ? '<button class="btn small" data-s="nuovo" title="Rimetti da vedere">↩</button>' : ''}
+        ${isAdmin() ? '<button class="icon-btn sm" data-del title="Elimina (solo amministratore)">✕</button>' : ''}
       </div>`;
     el.addEventListener('click', (e) => {
+      if (e.target.closest('[data-del]')) { e.stopPropagation(); deleteReport(r); return; }
       const b = e.target.closest('[data-s]');
       if (b) { e.stopPropagation(); setReportStatus(r, b.dataset.s); return; }
       openMandView(r);
@@ -5696,6 +5699,23 @@ async function setReportStatus(r, status) {
   return true;
 }
 
+// ---- elimina (solo amministratore — SQL 020): riga + PDF
+async function deleteReport(r) {
+  if (!isAdmin()) return toast('Solo l\'amministratore può eliminare i mandatini', true);
+  const what = r.kind === 'mandatino' ? `il mandatino ${r.number || ''}` : 'il rapportino';
+  const cl = clientName(r.client_id) || r.data?.['c.name'] || '';
+  if (!confirm(`Eliminare ${what}${cl ? ' di ' + cl : ''}?\nVerrà cancellato anche il PDF: non si può annullare.`)) return;
+  const { error } = await sb.from('reports').delete().eq('id', r.id).select('id').single();
+  if (error) return toast(/0 rows|no rows|PGRST116/i.test(error.message || error.code || '') ? 'Non hai il permesso di eliminarlo (solo amministratore)' : errText(error), true);
+  if (r.pdf_path) sb.storage.from('archivio').remove([r.pdf_path]).catch(() => {});
+  mv.list = mv.list.filter((x) => x.id !== r.id);
+  updateMandBadge();
+  if ($('#mv-dialog').open && mvOpen?.id === r.id) $('#mv-dialog').close();
+  if (state.mandView) drawMandView();
+  loadAlerts();
+  toast('Eliminato');
+}
+
 // ---- visualizza il PDF + pulsanti di stato
 let mvOpen = null;
 async function openMandView(r) {
@@ -5714,7 +5734,9 @@ function drawMandDialog() {
   $('#mv-sub').textContent = [clientName(r.client_id) || r.data?.['c.name'], itDate(r.work_date), state.profiles.get(r.author)?.display_name, r.invoice_ref && 'fatt. ' + r.invoice_ref].filter(Boolean).join(' · ');
   $('#mv-acc').hidden = st !== 'nuovo';
   $('#mv-fat').hidden = st === 'fatturato';
+  $('#mv-del').hidden = !isAdmin();
 }
+$('#mv-del').addEventListener('click', () => deleteReport(mvOpen));
 $('#mv-acc').addEventListener('click', () => setReportStatus(mvOpen, 'accettato'));
 $('#mv-fat').addEventListener('click', () => setReportStatus(mvOpen, 'fatturato'));
 $('#mv-x').addEventListener('click', () => $('#mv-dialog').close());
