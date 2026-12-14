@@ -1086,6 +1086,7 @@ dialog::backdrop { background: rgba(15, 17, 40, .35); backdrop-filter: blur(4px)
       <div id="alert-edit-bar" hidden>✏️ <span style="flex:1">Stai modificando un'allerta già inviata</span>
         <button type="button" class="btn small" id="alert-edit-cancel">Annulla modifica</button></div>
       <textarea id="alert-text" rows="3" maxlength="1000" placeholder="Scrivi una cosa grave da far sapere… (es. manca la carta per la stampante fiscale)"></textarea>
+      <div class="suggest" id="alert-suggest" hidden></div>
       <div class="al-photo-btns">
         <button type="button" class="btn small" id="alert-cam">📷 Scatta foto</button>
         <button type="button" class="btn small" id="alert-pic">🖼️ Allega immagini</button>
@@ -2283,8 +2284,10 @@ function openDetail(fcEvent, el) {
     <div class="pop-row">${ic('user')}<div>${esc(owner?.display_name || 'Amministrazione')}${p.mine ? ' <span class="muted">(tu)</span>' : ''}</div></div>
     ${(row.participants || []).length ? `<div class="pop-row">${ic('users')}<div>Insieme a: ${esc(participantNames(row, true))}</div></div>` : ''}
     ${row.client_id && clientById(row.client_id) ? `<div class="pop-row">${ic('briefcase')}<div><a href="#" data-a="client" class="ev-client">${esc(clientName(row.client_id))}</a>${brandBadges(row.client_id) ? `<div>${brandBadges(row.client_id)}</div>` : ''}${checkLabel(nextCheck(row.client_id))}</div></div>` : ''}
-    ${row.is_private ? `<div class="pop-row">${ic('lock')}<div>Privato</div></div>` : ''}`;
+    ${row.is_private ? `<div class="pop-row">${ic('lock')}<div>Privato</div></div>` : ''}
+    <div class="pop-row" style="justify-content:flex-end"><button class="btn small" data-a="mand">📝 Fai mandatino</button></div>`;
   pop.querySelector('[data-a=close]').onclick = closePopovers;
+  pop.querySelector('[data-a=mand]').onclick = () => { closePopovers(); openMandatino({ event: { ...row, occStart: start, occEnd: end, occAllDay: fcEvent.allDay } }); };
   const clLink = pop.querySelector('[data-a=client]');
   if (clLink) clLink.onclick = (e) => { e.preventDefault(); closePopovers(); openClient(row.client_id); };
   if (p.mine) {
@@ -4906,6 +4909,7 @@ function renderPeoplePick() {
 }
 attachWithSuggest($('#event-form').title, $('#ev-suggest'), (id) => { evPeople.add(id); renderPeoplePick(); });
 attachWithSuggest($('#q-text'), $('#q-suggest'));
+attachWithSuggest($('#alert-text'), $('#alert-suggest'));   // allerte: «cliente …» e «con …»
 
 // =====================================================================
 //  ALLERTE (avvisi gravi per tutto il gruppo)
@@ -5261,15 +5265,25 @@ function mandFillClient(c) {
   if (!d.signer && c.contact) d.signer = c.contact;
 }
 
-function openMandatino({ alert = null, client = null } = {}) {
+function openMandatino({ alert = null, client = null, event = null } = {}) {
   const now = itNow();
-  mand.alert = alert; mand.client = null; mand.sig = {}; mand.auto = new Set();
+  mand.alert = alert; mand.event = event; mand.client = null; mand.sig = {}; mand.auto = new Set();
   const me = state.profile?.display_name || '';
   mand.data = { center: MAND_CENTER, brand: state.profile?.brand_code || MAND_BRAND, number: '', date: now.date, time: now.time, end_date: now.date, end_time: now.time, technician: me };
   const lines = [];
   if (alert) {
     lines.push(...wrapWords('Segnalazione: ' + alert.message, 78).slice(0, 4));
     if (alert.resolve_note) lines.push(...wrapWords('Intervento: ' + alert.resolve_note, 78).slice(0, 4));
+  }
+  if (event) {
+    lines.push(...wrapWords(event.title, 78).slice(0, 3));
+    if (event.description) lines.push(...wrapWords(event.description, 78).slice(0, 5));
+    const s0 = event.occStart ? new Date(event.occStart) : new Date(event.start_at);
+    const e0 = event.occEnd ? new Date(event.occEnd) : new Date(event.end_at);
+    const dIt = (d) => d.toLocaleDateString('it-IT', { day: '2-digit', month: '2-digit', year: 'numeric' });
+    mand.data.date = dIt(s0); mand.data.end_date = dIt(e0);
+    if (!event.occAllDay && !event.all_day) { mand.data.time = s0.toTimeString().slice(0, 5); mand.data.end_time = e0.toTimeString().slice(0, 5); }
+    if (!client && event.client_id) client = clientById(event.client_id) || null;
   }
   lines.slice(0, 9).forEach((t, i) => { mand.data[`l${i}.desc`] = t; });
   if (!client && alert) {   // nome di un cliente nel testo dell'allerta? lo propongo già
@@ -5279,7 +5293,7 @@ function openMandatino({ alert = null, client = null } = {}) {
   if (client) mandFillClient(client);
   $('#mand-client').value = client ? client.name : '';
   $('#mand-clients').innerHTML = state.clients.map((c) => `<option value="${esc(c.name)}">${esc([c.vat, c.city].filter(Boolean).join(' · '))}</option>`).join('');
-  $('#mand-sub').textContent = alert ? '· dall\'allerta' : '';
+  $('#mand-sub').textContent = alert ? '· dall\'allerta' : event ? '· dall\'impegno' : '';
   $('#mand-save').disabled = false;
   $('#mand-dialog').showModal();
   requestAnimationFrame(drawMandPaper);
@@ -5471,7 +5485,7 @@ $('#mand-save').addEventListener('click', async () => {
     await loadPdfLib();
     const desc = [...Array(9).keys()].map((i) => d[`l${i}.desc`]).filter(Boolean).join('\n');
     const row = {
-      kind: 'mandatino', alert_id: mand.alert?.id || null, client_id: mand.client?.id || null,
+      kind: 'mandatino', alert_id: mand.alert?.id || null, client_id: mand.client?.id || null, event_id: mand.event?.id || null,
       work_date: isoFromIt(d.date), started_at: d.time || '', ended_at: d.end_time || '',
       description: desc, materials: '', signer: d.signer || '', data: d,
     };
