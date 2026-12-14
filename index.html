@@ -670,6 +670,32 @@ dialog::backdrop { background: rgba(15, 17, 40, .35); backdrop-filter: blur(4px)
 .chip { border-radius: 12px; }
 .chip.sel { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
 /* ---- Riservato */
+#mand-view { position: absolute; inset: 0; overflow: auto; background: var(--bg); z-index: 4; padding: 1.25rem 1.5rem 2rem; }
+@media (max-width: 720px) { #mand-view { padding: 1rem .75rem 5rem; } }
+#mand-btn { position: relative; }
+#mand-btn .badge-n { position: absolute; top: 2px; right: 0; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: #1a73e8; color: #fff; font-size: .68rem; font-weight: 700; display: grid; place-items: center; }
+#mand-btn .badge-n[hidden] { display: none; }
+.mv-head { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin-bottom: .8rem; }
+.mv-head h2 { margin: 0 .6rem 0 0; }
+.mv-head input { flex: 1; min-width: 12rem; max-width: 22rem; }
+.mv-tabs { display: flex; gap: .3rem; flex-wrap: wrap; }
+.mv-tabs button { border: 1px solid var(--line); background: var(--surface); color: var(--text); border-radius: 99px; padding: .3rem .75rem; font: inherit; font-size: .85rem; cursor: pointer; }
+.mv-tabs button.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+.mv-list { display: flex; flex-direction: column; gap: .5rem; max-width: 1000px; }
+.mv-row { display: grid; grid-template-columns: auto 1fr auto; gap: .4rem .9rem; align-items: center; padding: .7rem .9rem; border: 1px solid var(--line-soft); border-radius: 12px; background: var(--surface); cursor: pointer; }
+.mv-row:hover { border-color: var(--accent); }
+.mv-row .mv-ico { font-size: 1.5rem; }
+.mv-row .mv-t { font-weight: 600; }
+.mv-row .mv-sub { font-size: .82rem; color: var(--muted); }
+.mv-row .mv-desc { font-size: .85rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 60ch; }
+.mv-row .mv-act { display: flex; gap: .3rem; flex-wrap: wrap; justify-content: flex-end; }
+.st { display: inline-block; font-size: .72rem; font-weight: 700; padding: .12rem .5rem; border-radius: 99px; white-space: nowrap; }
+.st.nuovo { background: #e8f0fe; color: #1a56c4; } .st.accettato { background: #fff4e5; color: #a05a00; } .st.fatturato { background: #e6f4ea; color: #137333; }
+@media (prefers-color-scheme: dark) { .st.nuovo { background: #1c2c4a; color: #9cc0ff; } .st.accettato { background: #3a2a10; color: #ffcf8a; } .st.fatturato { background: #133222; color: #8fdca8; } }
+@media (max-width: 720px) { .mv-row { grid-template-columns: auto 1fr; } .mv-row .mv-act { grid-column: 1 / -1; justify-content: flex-start; } }
+#mv-dialog { width: min(1000px, calc(100% - .8rem)); height: calc(100dvh - 1.5rem); max-height: none; padding: .8rem; }
+#mv-dialog[open] { display: flex; flex-direction: column; gap: .5rem; }
+#mv-frame { flex: 1; width: 100%; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
 #reserved-view { position: absolute; inset: 0; overflow: auto; background: var(--bg); z-index: 4; padding: 1.25rem 1.5rem 2rem; }
 .res-head { display: flex; align-items: center; gap: .75rem; flex-wrap: wrap; margin-bottom: 1rem; }
 .res-head h2 { font-size: 1.35rem; font-weight: 600; }
@@ -783,6 +809,7 @@ dialog::backdrop { background: rgba(15, 17, 40, .35); backdrop-filter: blur(4px)
     </select>
     <button class="alert-btn none" data-alert-btn title="Allerte" aria-label="Allerte"><span data-ico="siren"></span></button>
     <button class="icon-btn" id="clients-btn" title="Clienti" data-ico="briefcase"></button>
+    <button class="icon-btn" id="mand-btn" title="Mandatini e rapportini" data-ico="clipboard"><span class="badge-n" id="mand-n" hidden></span></button>
     <button class="icon-btn" id="reserved-btn" title="Riservato (collegamenti, archivio, accessi)" data-ico="lock"></button>
     <button class="icon-btn" id="board-btn" title="Bacheca operatori (B)" data-ico="board"></button>
     <button class="icon-btn" id="team-btn" title="Gruppo di lavoro" data-ico="users"></button>
@@ -812,6 +839,7 @@ dialog::backdrop { background: rgba(15, 17, 40, .35); backdrop-filter: blur(4px)
       <div id="board" hidden></div>
       <div id="clients-view" hidden></div>
       <div id="reserved-view" hidden></div>
+      <div id="mand-view" hidden></div>
     </main>
 
     <aside class="right" id="right">
@@ -1145,6 +1173,20 @@ dialog::backdrop { background: rgba(15, 17, 40, .35); backdrop-filter: blur(4px)
   </div>
 </dialog>
 
+<!-- mandatino: visualizza + stato -->
+<dialog id="mv-dialog">
+  <div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:.4rem">
+    <div><h2 style="margin:0" id="mv-title"></h2><div class="small muted" id="mv-sub"></div></div>
+    <div class="row" style="gap:.4rem;flex-wrap:wrap">
+      <a class="btn" id="mv-open" target="_blank" rel="noopener">Apri in un'altra scheda</a>
+      <button type="button" class="btn" id="mv-acc">👁 Accettato</button>
+      <button type="button" class="btn" id="mv-fat" style="background:#1e8e3e;border-color:#1e8e3e;color:#fff">💶 Fatturato</button>
+      <button type="button" class="icon-btn sm" id="mv-x" title="Chiudi" data-ico="x"></button>
+    </div>
+  </div>
+  <iframe id="mv-frame" title="Mandatino"></iframe>
+</dialog>
+
 <!-- firma -->
 <dialog id="sig-dialog">
   <div class="stack">
@@ -1305,6 +1347,7 @@ const ICONS = {
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   pin: '<path d="M12 21s-7-6.2-7-12a7 7 0 0 1 14 0c0 5.8-7 12-7 12Z"/><circle cx="12" cy="9" r="2.5"/>',
   text: '<path d="M4 6h16M4 12h16M4 18h10"/>',
+  clipboard: '<rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="m9 14 2 2 4-4"/>',
   user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
   users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"/>',
   lock: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
@@ -1550,6 +1593,8 @@ async function startApp(user) {
   openFromHash();
   loadAlerts();
   loadClients();
+  loadMandatini();
+  setInterval(() => { if (!document.hidden) loadMandatini(); }, 3 * 60000);   // numerino «da vedere»
 }
 
 // apertura da link esterno: #nuovo oppure #nuovo=2026-11-26
@@ -2015,7 +2060,7 @@ function viewTitle(view) {
 function goToday() { if (state.board) { state.boardDate = new Date(); renderBoard(); } else state.calendar.today(); }
 function goPrev() { if (state.board) { state.boardDate = addDays(state.boardDate, -1); renderBoard(); } else state.calendar.prev(); }
 function goNext() { if (state.board) { state.boardDate = addDays(state.boardDate, 1); renderBoard(); } else state.calendar.next(); }
-function showView(v) { setBoard(false); setClientsView(false); if (state.reservedView) setReservedView(false); state.calendar.changeView(v); }
+function showView(v) { setBoard(false); setClientsView(false); if (state.reservedView) setReservedView(false); if (state.mandView) setMandView(false); state.calendar.changeView(v); }
 $('#today-btn').addEventListener('click', goToday);
 $('#prev-btn').addEventListener('click', goPrev);
 $('#next-btn').addEventListener('click', goNext);
@@ -2026,6 +2071,7 @@ function renderViewsMobile() {
   const cur = state.calendar?.view.type;
   box.innerHTML = `<button type="button" data-v="board" class="${state.board ? 'active' : ''}">Bacheca operatori</button>` +
     `<button type="button" data-v="clients" class="${state.clientsView ? 'active' : ''}">Clienti</button>` +
+    `<button type="button" data-v="mand" class="${state.mandView ? 'active' : ''}">📋 Mandatini</button>` +
     `<button type="button" data-v="reserved" class="${state.reservedView ? 'active' : ''}">🔒 Riservato</button>` +
     VIEWS.map(([v, label]) => `<button type="button" data-v="${v}" class="${!state.board && v === cur ? 'active' : ''}">${label}${v === 'timeGrid3' ? ' <span class="muted small">(consigliata)</span>' : ''}</button>`).join('') +
     `<div class="ev-size"><span>Testo eventi</span><span class="spacer"></span><button type="button" data-size="-1" title="Più piccolo">A−</button><button type="button" data-size="1" title="Più grande">A+</button></div>`;
@@ -2034,6 +2080,7 @@ function renderViewsMobile() {
     if (b.dataset.v === 'board') setBoard(true);
     else if (b.dataset.v === 'clients') setClientsView(true);
     else if (b.dataset.v === 'reserved') setReservedView(true);
+    else if (b.dataset.v === 'mand') setMandView(true);
     else showView(b.dataset.v);
     setPanel('left', false);
   }));
@@ -3105,6 +3152,7 @@ function pivaOk(v) {
 // ---- elenco clienti (vista nella pagina principale)
 function setClientsView(on) {
   if (on && state.reservedView) setReservedView(false);
+  if (on && state.mandView) setMandView(false);
   state.clientsView = !!on;
   if (on && state.board) { state.board = false; store.set('rc.board', false); $('#board').hidden = true; $('#board-btn').classList.remove('active'); }
   $('#clients-view').hidden = !on;
@@ -3405,12 +3453,12 @@ const resMissing = (e) => /does not exist|schema cache|404|PGRST20/i.test(e?.mes
   ? 'Su Supabase manca il file SQL 011_riservato_rapportini.sql: eseguilo nell\'SQL Editor.' : (e?.message || String(e));
 
 function setReservedView(on) {
-  if (on) { if (state.board) setBoard(false); if (state.clientsView) setClientsView(false); }
+  if (on) { if (state.board) setBoard(false); if (state.clientsView) setClientsView(false); if (state.mandView) setMandView(false); }
   state.reservedView = !!on;
   $('#reserved-view').hidden = !on;
   $('#reserved-btn').classList.toggle('active', !!on);
   if (on) { closePopovers(); $('#title').textContent = 'Riservato'; renderReserved(); }
-  else if (state.calendar && !state.board && !state.clientsView) $('#title').textContent = viewTitle(state.calendar.view);
+  else if (state.calendar && !state.board && !state.clientsView && !state.mandView) $('#title').textContent = viewTitle(state.calendar.view);
 }
 $('#reserved-btn').addEventListener('click', () => setReservedView(!state.reservedView));
 
@@ -3493,9 +3541,25 @@ async function loadReserved(force) {
         const st = await sb.functions.invoke('drive-archive', { body: { action: 'status' } }).catch(() => null);
         res.drive = !!st?.data?.drive;
       }
+      if (res.drive) driveSync();
     } catch (err) { $('#res-body').innerHTML = `<p class="msg err">${esc(resMissing(err))}</p>`; return; }
   }
   drawReserved();
+}
+/** file messi a mano su Google Drive (cartella «Renko Calendar - Archivio»): li fa comparire qui */
+function driveSync(force = false) {
+  if (res.syncing) return;
+  res.syncing = true;
+  sb.functions.invoke('drive-archive', { body: { action: 'sync', force } })
+    .then(({ data }) => {
+      if (data?.ok && (data.added || data.updated || data.removed)) {
+        if (data.added) toast(`☁️ Da Google Drive: ${data.added} ${data.added === 1 ? 'file nuovo' : 'file nuovi'}`);
+        loadReserved(true);
+      } else if (force && data?.ok) toast('Archivio già allineato con Google Drive');
+      else if (force && data && !data.ok) toast(data.error, true);
+    })
+    .catch(() => {})
+    .finally(() => { res.syncing = false; });
 }
 
 function drawReserved() {
@@ -3630,8 +3694,8 @@ function drawArchive() {
   body.innerHTML = `<div class="res-crumbs"><button class="btn sm-btn" data-go="">🗂 Archivio</button>${crumbs.map((p, i) =>
       `› <button class="btn sm-btn" data-go="${esc(crumbs.slice(0, i + 1).join('/'))}">${esc(p)}</button>`).join('')}
       <span class="spacer"></span>${isAdmin() ? `<button class="btn primary" id="ar-up">${ic('plus')} Carica file${cur ? ' qui' : ''}${res.drive ? ' (Drive)' : ''}</button>
-      <button class="btn" id="ar-link">🔗 Collegamento</button><button class="btn" id="ar-folder">📁 Nuova cartella</button>` : ''}</div>
-    ${cur === 'Aggiornamenti app' ? '<p class="small muted">📲 Carica qui il nuovo APK di Renko Calendar (es. <b>RenkoCalendar-4.3.apk</b>): le app dei colleghi mostrano «Nuova versione disponibile» e lo installano con un tocco. Lascia qui solo l\'ultima versione.<br>File troppo grande? Caricalo sul tuo Google Drive, condividilo con «Chiunque abbia il link» e qui premi <b>🔗 Collegamento</b>: come nome scrivi es. <b>RenkoCalendar-4.3.apk</b> e incolla il link di Drive.</p>' : ''}
+      <button class="btn" id="ar-link">🔗 Collegamento</button>${res.drive ? '<button class="btn" id="ar-sync" title="Fa comparire i file messi a mano nella cartella «Renko Calendar - Archivio» del tuo Google Drive">☁️ Aggiorna da Drive</button>' : ''}<button class="btn" id="ar-folder">📁 Nuova cartella</button>` : ''}</div>
+    ${cur === 'Aggiornamenti app' ? '<p class="small muted">📲 Premi <b>Carica</b> e scegli il nuovo APK (es. <b>RenkoCalendar-4.10-release.apk</b>): le app dei colleghi mostrano «Nuova versione disponibile» e lo installano con un tocco. Le versioni vecchie si tolgono da sole.<br>' + (res.drive ? 'Oppure mettilo direttamente nel tuo <b>Google Drive</b>, nella cartella <b>Renko Calendar - Archivio › Aggiornamenti app</b>: compare qui da solo (o premi ☁️ Aggiorna da Drive). Ricordati di togliere da Drive la versione vecchia.<br>' : '') + 'File troppo grande (oltre 50 MB senza Google Drive collegato)? Caricalo sul tuo Google Drive, condividilo con «Chiunque abbia il link» e qui premi <b>🔗 Collegamento</b>: come nome scrivi es. <b>RenkoCalendar-4.10.apk</b> e incolla il link.</p>' : ''}
     <div id="ar-prog" class="small muted"></div>
     <div class="res-list" id="ar-list"></div>
     ${!subs.length && !files.length ? `<p class="muted">${searching ? 'Niente trovato.' : 'Cartella vuota.'}</p>` : ''}`;
@@ -3655,14 +3719,7 @@ function drawArchive() {
       vaultTouch();
       if (ev.target.closest('[data-del]')) {
         if (!confirm(`Eliminare «${it.name}» dall'archivio${it.kind === 'drive' ? ' e da Google Drive' : ''}?`)) return;
-        if (it.kind === 'drive') {
-          const { data: r, error: e2 } = await sb.functions.invoke('drive-archive', { body: { action: 'delete', id: it.id } });
-          if (e2 || !r?.ok) toast(r?.error || resMissing(e2), true);
-          return loadReserved(true);
-        }
-        if (it.storage_path) await sb.storage.from('archivio').remove([it.storage_path]);
-        const { error } = await sb.from('archive_items').delete().eq('id', it.id);
-        if (error) toast(resMissing(error), true);
+        await removeArchiveItem(it);
         return loadReserved(true);
       }
       if (it.kind === 'link') return openUrl(it.url);
@@ -3681,10 +3738,13 @@ function drawArchive() {
     if (!r || r === 'extra' || !r.files.length) return;
     const team = state.teamId;
     const prog = $('#ar-prog');
+    const isApk = (n) => /\.apk$/i.test(n || '') || /apk/i.test(n || '');
+    const oldApks = cur === 'Aggiornamenti app' ? res.items.filter((i) => i.folder === cur && isApk(i.name)) : [];
+    let apkOk = false;
     for (const [i, file] of r.files.entries()) {
       prog.textContent = `Carico ${file.name} (${i + 1}/${r.files.length})…`;
       if (res.drive) {
-        try { await uploadToDrive(cur || 'PDF', file, r.note.trim(), (p) => { prog.textContent = `Carico ${file.name} su Drive (${i + 1}/${r.files.length}): ${Math.round(p * 100)}%`; }); }
+        try { await uploadToDrive(cur || 'PDF', file, r.note.trim(), (p) => { prog.textContent = `Carico ${file.name} su Drive (${i + 1}/${r.files.length}): ${Math.round(p * 100)}%`; }); if (isApk(file.name)) apkOk = true; }
         catch (e) { toast(`«${file.name}»: ${e.message || e}`, true); }
         continue;
       }
@@ -3696,18 +3756,28 @@ function drawArchive() {
       }
       const { error } = await sb.from('archive_items').insert({ folder: cur || 'PDF', kind: 'file', name: file.name, storage_path: path, size: file.size, mime: file.type || '', note: r.note.trim() });
       if (error) toast(resMissing(error), true);
+      else if (isApk(file.name)) apkOk = true;
     }
+    // nuova versione caricata: via le vecchie (spazio libero, e nessuno installa quella sbagliata)
+    if (apkOk && oldApks.length) {
+      prog.textContent = 'Tolgo le versioni vecchie…';
+      for (const it of oldApks) await removeArchiveItem(it);
+      toast(`📲 Aggiornamento pubblicato · tolte ${oldApks.length} versioni vecchie`);
+    } else if (apkOk) toast('📲 Aggiornamento pubblicato: le app lo vedranno entro mezz\'ora');
     prog.textContent = '';
     loadReserved(true);
   });
+  $('#ar-sync')?.addEventListener('click', () => driveSync(true));
   $('#ar-link').addEventListener('click', async () => {
     const r = await resForm('Collegamento in «' + (cur || 'PDF') + '»', [
       { name: 'name', label: 'Nome (es. Installatore RCH 2.4)', required: true },
       { name: 'url', label: 'Indirizzo (Google Drive, OneDrive, sito…)', value: 'https://', required: true },
       { name: 'note', label: 'Nota' }]);
     if (!r || r === 'extra') return;
+    const oldApks = cur === 'Aggiornamenti app' && /apk/i.test(r.name) ? res.items.filter((i) => i.folder === cur && /apk/i.test(i.name || '')) : [];
     const { error } = await sb.from('archive_items').insert({ folder: cur || 'PDF', kind: 'link', name: r.name.trim(), url: r.url.trim(), note: r.note.trim() });
     if (error) toast(resMissing(error), true);
+    else if (oldApks.length) { for (const it of oldApks) await removeArchiveItem(it); toast(`📲 Aggiornamento pubblicato · tolte ${oldApks.length} versioni vecchie`); }
     loadReserved(true);
   });
   $('#ar-folder').addEventListener('click', async () => {
@@ -3723,6 +3793,18 @@ function drawArchive() {
 }
 
 /** carica un file DIRETTAMENTE su Google Drive (non passa da Supabase) */
+/** elimina un elemento dell'archivio (file su Supabase, su Drive, o collegamento) */
+async function removeArchiveItem(it) {
+  if (it.kind === 'drive') {
+    const { data: r, error: e2 } = await sb.functions.invoke('drive-archive', { body: { action: 'delete', id: it.id } });
+    if (e2 || !r?.ok) toast(r?.error || resMissing(e2), true);
+    return;
+  }
+  if (it.storage_path) await sb.storage.from('archivio').remove([it.storage_path]);
+  const { error } = await sb.from('archive_items').delete().eq('id', it.id);
+  if (error) toast(resMissing(error), true);
+}
+
 async function uploadToDrive(folder, file, note, onProgress) {
   const mime = file.type || 'application/octet-stream';
   const { data: st, error } = await sb.functions.invoke('drive-archive', { body: { action: 'start', folder, name: file.name, size: file.size, mime, origin: location.origin } });
@@ -5504,6 +5586,7 @@ $('#mand-save').addEventListener('click', async () => {
     setTimeout(() => URL.revokeObjectURL(a.href), 60000);
     toast(`📝 Mandatino ${d.number} salvato`);
     $('#mand-dialog').close();
+    loadMandatini();
     loadAlerts();
     if (mand.client && $('#client-dialog')?.open) loadClientReports(mand.client).catch(() => {});
   } catch (e) { toast(e.message, true); }
@@ -5515,6 +5598,127 @@ async function openReportPdf(r) {
   if (error) return toast(errText(error), true);
   window.open(u.signedUrl, '_blank', 'noopener');
 }
+
+// =====================================================================
+//  SCHEDA MANDATINI / RAPPORTINI: elenco + stato (nuovo · accettato · fatturato) — SQL 019
+// =====================================================================
+const ST_LABEL = { nuovo: '🆕 Nuovo', accettato: '👁 Accettato', fatturato: '💶 Fatturato' };
+const mv = { list: [], tab: 'nuovo', q: '', loaded: false, has019: true };
+function setMandView(on) {
+  if (on) { if (state.board) setBoard(false); if (state.clientsView) setClientsView(false); if (state.reservedView) setReservedView(false); }
+  state.mandView = !!on;
+  $('#mand-view').hidden = !on;
+  $('#mand-btn').classList.toggle('active', !!on);
+  if (on) { closePopovers(); $('#title').textContent = 'Mandatini'; loadMandatini(); }
+  else if (state.calendar && !state.board && !state.clientsView && !state.reservedView) $('#title').textContent = viewTitle(state.calendar.view);
+  renderViewsMobile();
+}
+$('#mand-btn').addEventListener('click', () => setMandView(!state.mandView));
+
+async function loadMandatini() {
+  const { data, error } = await sb.from('reports').select('*').order('created_at', { ascending: false }).limit(1000);
+  if (error) { mv.list = []; mv.error = errText(error); }
+  else { mv.list = data; mv.error = null; mv.has019 = !data.length || 'status' in data[0]; }
+  mv.loaded = true;
+  updateMandBadge();
+  if (state.mandView) drawMandView();
+}
+const mvStatus = (r) => r.status || 'nuovo';
+function updateMandBadge() {
+  const n = mv.list.filter((r) => mvStatus(r) === 'nuovo').length;
+  $('#mand-n').hidden = !n;
+  $('#mand-n').textContent = n > 99 ? '99+' : n;
+}
+function drawMandView() {
+  const box = $('#mand-view');
+  const count = (t) => mv.list.filter((r) => t === 'tutti' || mvStatus(r) === t).length;
+  const q = mv.q.trim().toLowerCase();
+  const rows = mv.list.filter((r) => mv.tab === 'tutti' || mvStatus(r) === mv.tab).filter((r) => !q || [
+    r.number, r.description, r.signer, r.invoice_ref, clientName(r.client_id), state.profiles.get(r.author)?.display_name,
+    r.data?.['c.name'], r.data?.brand,
+  ].some((x) => (x || '').toLowerCase().includes(q)));
+  box.innerHTML = `<div class="mv-head"><h2>📋 Mandatini e rapportini</h2>
+      <input id="mv-q" placeholder="Cerca: cliente, numero, tecnico, fattura…" value="${esc(mv.q)}" autocomplete="off">
+      <button class="btn" id="mv-new">📝 Nuovo mandatino</button></div>
+    <div class="mv-tabs" style="margin-bottom:.8rem">${[['nuovo', '🆕 Da vedere'], ['accettato', '👁 Accettati'], ['fatturato', '💶 Fatturati'], ['tutti', 'Tutti']]
+      .map(([k, l]) => `<button type="button" data-t="${k}" class="${mv.tab === k ? 'active' : ''}">${l} · ${count(k)}</button>`).join('')}</div>
+    ${mv.error ? `<p class="msg err">${esc(mv.error)}</p>` : ''}
+    ${!mv.has019 ? '<p class="msg err">Per gli stati (accettato / fatturato) esegui su Supabase il file 019_mandatini_stato.sql</p>' : ''}
+    <div class="mv-list" id="mv-list"></div>`;
+  $$('.mv-tabs button', box).forEach((b) => b.addEventListener('click', () => { mv.tab = b.dataset.t; drawMandView(); }));
+  const qi = $('#mv-q');
+  qi.addEventListener('input', () => { mv.q = qi.value; const pos = qi.selectionStart; drawMandView(); const n = $('#mv-q'); n.focus(); n.setSelectionRange(pos, pos); });
+  $('#mv-new').addEventListener('click', () => openMandatino({}));
+  const list = $('#mv-list');
+  if (!rows.length) list.innerHTML = `<p class="muted">${mv.list.length ? 'Nessuno qui.' : 'Nessun mandatino ancora: si fanno da un\'allerta risolta, da un impegno o dalla scheda cliente.'}</p>`;
+  for (const r of rows) {
+    const st = mvStatus(r);
+    const who = state.profiles.get(r.author);
+    const cl = clientName(r.client_id) || r.data?.['c.name'] || 'Cliente non indicato';
+    const title = r.kind === 'mandatino' ? `Mandatino ${r.number || ''}` : 'Rapportino';
+    const el = document.createElement('div');
+    el.className = 'mv-row';
+    el.innerHTML = `<span class="mv-ico">${r.kind === 'mandatino' ? '📄' : '📝'}</span>
+      <div style="min-width:0"><div class="mv-t">${esc(cl)} <span class="st ${st}">${ST_LABEL[st]}</span></div>
+        <div class="mv-sub">${esc(title)} · ${itDate(r.work_date)} · ${esc(who?.display_name || '—')}${r.data?.brand ? ' (' + esc(r.data.brand) + ')' : ''}
+          ${st !== 'nuovo' && r.status_at ? ` · ${st === 'fatturato' ? 'fatturato' : 'accettato'} da ${esc(state.profiles.get(r.status_by)?.display_name || '—')} il ${new Date(r.status_at).toLocaleDateString('it-IT')}` : ''}
+          ${r.invoice_ref ? ' · fatt. ' + esc(r.invoice_ref) : ''}</div>
+        ${r.description ? `<div class="mv-desc">${esc(r.description.split('\n').join(' · '))}</div>` : ''}</div>
+      <div class="mv-act">
+        ${st === 'nuovo' ? '<button class="btn small" data-s="accettato">👁 Accettato</button>' : ''}
+        ${st !== 'fatturato' ? '<button class="btn small" data-s="fatturato">💶 Fatturato</button>' : ''}
+        ${st !== 'nuovo' ? '<button class="btn small" data-s="nuovo" title="Rimetti da vedere">↩</button>' : ''}
+      </div>`;
+    el.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-s]');
+      if (b) { e.stopPropagation(); setReportStatus(r, b.dataset.s); return; }
+      openMandView(r);
+    });
+    list.append(el);
+  }
+}
+
+async function setReportStatus(r, status) {
+  if (!mv.has019) return toast('Esegui su Supabase il file 019_mandatini_stato.sql', true);
+  const upd = { status };
+  if (status === 'fatturato') {
+    const ref = prompt('Numero fattura (facoltativo):', r.invoice_ref || '');
+    if (ref === null) return;
+    upd.invoice_ref = ref.trim();
+  }
+  const { data, error } = await sb.from('reports').update(upd).eq('id', r.id).select('*').single();
+  if (error) return toast(/status|invoice_ref/.test(error.message || '') ? 'Esegui su Supabase il file 019_mandatini_stato.sql' : errText(error), true);
+  Object.assign(r, data);
+  updateMandBadge();
+  toast(status === 'nuovo' ? 'Rimesso tra quelli da vedere' : status === 'accettato' ? '👁 Segnato come accettato' : '💶 Segnato come fatturato');
+  if (state.mandView) drawMandView();
+  if ($('#mv-dialog').open && mvOpen?.id === r.id) drawMandDialog();
+  return true;
+}
+
+// ---- visualizza il PDF + pulsanti di stato
+let mvOpen = null;
+async function openMandView(r) {
+  if (!r.pdf_path) return toast('PDF non disponibile (salvato senza internet?)', true);
+  const { data: u, error } = await sb.storage.from('archivio').createSignedUrl(r.pdf_path, 3600);
+  if (error) return toast(errText(error), true);
+  mvOpen = r;
+  $('#mv-frame').src = u.signedUrl;
+  $('#mv-open').href = u.signedUrl;
+  drawMandDialog();
+  $('#mv-dialog').showModal();
+}
+function drawMandDialog() {
+  const r = mvOpen, st = mvStatus(r);
+  $('#mv-title').innerHTML = `${esc(r.kind === 'mandatino' ? 'Mandatino ' + (r.number || '') : 'Rapportino')} <span class="st ${st}">${ST_LABEL[st]}</span>`;
+  $('#mv-sub').textContent = [clientName(r.client_id) || r.data?.['c.name'], itDate(r.work_date), state.profiles.get(r.author)?.display_name, r.invoice_ref && 'fatt. ' + r.invoice_ref].filter(Boolean).join(' · ');
+  $('#mv-acc').hidden = st !== 'nuovo';
+  $('#mv-fat').hidden = st === 'fatturato';
+}
+$('#mv-acc').addEventListener('click', () => setReportStatus(mvOpen, 'accettato'));
+$('#mv-fat').addEventListener('click', () => setReportStatus(mvOpen, 'fatturato'));
+$('#mv-x').addEventListener('click', () => $('#mv-dialog').close());
+$('#mv-dialog').addEventListener('close', () => { $('#mv-frame').src = 'about:blank'; });
 
 async function sendAlert(message, recipients = null, photos = []) {
   const row = { message: message.trim() || (photos.length ? '📷 Foto' : '') };
@@ -5610,7 +5814,7 @@ function checkNewAlerts() {
 //  BACHECA OPERATORI (post-it: oggi + domani per ogni persona)
 // =====================================================================
 function setBoard(on) {
-  if (on) { setClientsView(false); if (state.reservedView) setReservedView(false); }
+  if (on) { setClientsView(false); if (state.reservedView) setReservedView(false); if (state.mandView) setMandView(false); }
   state.board = !!on;
   store.set('rc.board', state.board);
   $('#board').hidden = !state.board;
@@ -5863,6 +6067,7 @@ window.renkoBack = function () {
   if ($('#right').classList.contains('open')) { setPanel('right', false); return true; }
   if (!$('#search-results').hidden) { closeSearch(); return true; }
   if (state.reservedView) { setReservedView(false); return true; }
+  if (state.mandView) { setMandView(false); return true; }
   if (state.clientsView) { setClientsView(false); return true; }
   if (state.board && !QUICK) { setBoard(false); return true; }
   if (state.board && QUICK) { setQuickBoard(false); return true; }
