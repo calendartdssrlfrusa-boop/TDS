@@ -343,6 +343,30 @@ input.chip { padding: .2rem .5rem; }
 .al-thumb .x { position: absolute; top: 3px; right: 3px; width: 22px; height: 22px; border-radius: 50%; border: 0; background: rgba(0,0,0,.65); color: #fff; font-size: 14px; line-height: 22px; cursor: pointer; padding: 0; }
 .al-thumbs.big .al-thumb { width: 110px; height: 110px; }
 #alert-form.drop { outline: 2px dashed #d93025; outline-offset: 4px; border-radius: 10px; }
+/* allerte: modifica, nota di risoluzione */
+#alert-edit-bar { display: flex; align-items: center; gap: .5rem; background: #fff4e5; color: #8a4b00; border-radius: 8px; padding: .35rem .6rem; font-size: .85rem; }
+@media (prefers-color-scheme: dark) { #alert-edit-bar { background: #3a2a10; color: #ffcf8a; } }
+#alert-edit-bar[hidden] { display: none; }
+.al-note { margin-top: .35rem; padding: .35rem .55rem; border-radius: 8px; background: rgba(30,142,62,.10); color: var(--text); font-size: .85rem; white-space: pre-wrap; }
+.al-edited { font-style: italic; }
+#resolve-dialog { width: min(480px, calc(100% - 1.5rem)); }
+#resolve-note { width: 100%; min-height: 5.5rem; }
+/* mandatino */
+#mand-dialog { width: min(1000px, calc(100% - .8rem)); max-height: calc(100dvh - .8rem); padding: .8rem; }
+#mand-dialog .mand-top { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+#mand-dialog .mand-top input { flex: 1; min-width: 14rem; }
+#mand-wrap { overflow: auto; border: 1px solid var(--line); border-radius: 8px; background: #8a8f98; padding: 8px; margin: .6rem 0; max-height: calc(100dvh - 11rem); }
+#mand-paper { position: relative; background: #fff; color: #111; margin: 0 auto; box-shadow: 0 2px 10px rgba(0,0,0,.3); }
+#mand-paper .mb { position: absolute; border: 0 solid #222; box-sizing: border-box; pointer-events: none; }
+#mand-paper .ml { position: absolute; white-space: nowrap; line-height: 1; color: #222; pointer-events: none; font-family: Helvetica, Arial, sans-serif; }
+#mand-paper img.logo { position: absolute; }
+#mand-paper .mf { position: absolute; box-sizing: border-box; border: 0; margin: 0; padding: 0 .15em; background: rgba(91,75,219,.07); color: #102a80; font-family: Helvetica, Arial, sans-serif; border-radius: 2px; min-width: 0; }
+#mand-paper .mf:focus { outline: 2px solid #5b4bdb; background: rgba(91,75,219,.14); }
+#mand-paper .mf.c { text-align: center; } #mand-paper .mf.r { text-align: right; }
+#mand-paper .ms { position: absolute; border: 1px dashed #b9b4ee; border-radius: 4px; background: rgba(91,75,219,.04); display: flex; align-items: center; justify-content: center; color: #6d63c8; cursor: pointer; font-size: 12px; }
+#mand-paper .ms img { max-width: 100%; max-height: 100%; }
+#sig-dialog { width: min(720px, calc(100% - .8rem)); }
+#sig-canvas { width: 100%; aspect-ratio: 3 / 1; background: #fff; border: 1px solid var(--line); border-radius: 8px; touch-action: none; display: block; }
 #photo-view { width: min(1100px, calc(100% - 1rem)); max-height: calc(100dvh - 1rem); padding: 0; background: #111; border: 0; }
 #photo-view img { display: block; max-width: 100%; max-height: calc(100dvh - 4.5rem); margin: 0 auto; object-fit: contain; }
 #photo-view .pv-bar { display: flex; gap: .5rem; justify-content: space-between; align-items: center; padding: .5rem .75rem; color: #fff; }
@@ -1000,7 +1024,8 @@ dialog::backdrop { background: rgba(15, 17, 40, .35); backdrop-filter: blur(4px)
       <div class="cl-events" id="client-events"></div>
     </div>
     <div id="client-reports-box" hidden>
-      <h3 style="margin:.3rem 0 .4rem">Rapportini <span class="muted small">(si creano dall'app, con la firma del cliente)</span></h3>
+      <h3 style="margin:.3rem 0 .4rem;display:flex;align-items:center;gap:.5rem">Rapportini e mandatini <span class="spacer" style="flex:1"></span>
+        <button type="button" class="btn small" id="client-mand">📝 Nuovo mandatino</button></h3>
       <div class="cl-events" id="client-reports"></div>
     </div>
     <p class="msg" id="client-msg"></p>
@@ -1057,6 +1082,8 @@ dialog::backdrop { background: rgba(15, 17, 40, .35); backdrop-filter: blur(4px)
       <button type="button" class="icon-btn sm" id="alert-x" title="Chiudi" data-ico="x"></button>
     </div>
     <form id="alert-form">
+      <div id="alert-edit-bar" hidden>✏️ <span style="flex:1">Stai modificando un'allerta già inviata</span>
+        <button type="button" class="btn small" id="alert-edit-cancel">Annulla modifica</button></div>
       <textarea id="alert-text" rows="3" maxlength="1000" placeholder="Scrivi una cosa grave da far sapere… (es. manca la carta per la stampante fiscale)"></textarea>
       <div class="al-photo-btns">
         <button type="button" class="btn small" id="alert-cam">📷 Scatta foto</button>
@@ -1080,6 +1107,52 @@ dialog::backdrop { background: rgba(15, 17, 40, .35); backdrop-filter: blur(4px)
     <div class="al-list" id="alert-open"></div>
     <h3 id="alert-done-h">Risolte negli ultimi 7 giorni</h3>
     <div class="al-list" id="alert-done"></div>
+  </div>
+</dialog>
+
+<!-- risolvi allerta: nota obbligatoria -->
+<dialog id="resolve-dialog">
+  <form method="dialog" class="stack" id="resolve-form">
+    <h2 style="color:#1e8e3e">✓ Segna come risolta</h2>
+    <div class="al-msg small muted" id="resolve-msg"></div>
+    <label class="small">Cosa è stato fatto? <b>(obbligatorio)</b></label>
+    <textarea id="resolve-note" maxlength="1000" placeholder="es. sostituito rotolo carta e fatto scontrino di prova"></textarea>
+    <div class="row" style="justify-content:flex-end;flex-wrap:wrap;gap:.4rem">
+      <button type="button" class="btn" id="resolve-cancel">Annulla</button>
+      <button type="button" class="btn" id="resolve-mand">📝 Risolvi e fai mandatino</button>
+      <button type="button" class="btn primary" id="resolve-ok" style="background:#1e8e3e;border-color:#1e8e3e">✓ Risolto</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- mandatino: rapporto di intervento tecnico -->
+<dialog id="mand-dialog">
+  <div class="row" style="justify-content:space-between">
+    <h2 style="margin:0">📝 Mandatino <span class="muted small" id="mand-sub"></span></h2>
+    <button type="button" class="icon-btn sm" id="mand-x" title="Chiudi" data-ico="x"></button>
+  </div>
+  <div class="mand-top">
+    <input id="mand-client" list="mand-clients" placeholder="🔎 Cliente: scrivi il nome o la P.IVA per riempire i dati…" autocomplete="off">
+    <datalist id="mand-clients"></datalist>
+    <span class="small muted">Tocca i campi del foglio per scrivere · le firme si fanno col dito o col mouse</span>
+  </div>
+  <div id="mand-wrap"><div id="mand-paper"></div></div>
+  <div class="row" style="justify-content:flex-end;gap:.4rem;flex-wrap:wrap">
+    <button type="button" class="btn" id="mand-cancel">Annulla</button>
+    <button type="button" class="btn primary" id="mand-save">💾 Salva e crea PDF</button>
+  </div>
+</dialog>
+
+<!-- firma -->
+<dialog id="sig-dialog">
+  <div class="stack">
+    <h3 style="margin:0" id="sig-title">Firma</h3>
+    <canvas id="sig-canvas" width="900" height="300"></canvas>
+    <div class="row" style="justify-content:space-between">
+      <button type="button" class="btn" id="sig-clear">Cancella</button>
+      <span class="row" style="gap:.4rem"><button type="button" class="btn" id="sig-cancel">Annulla</button>
+      <button type="button" class="btn primary" id="sig-ok">OK</button></span>
+    </div>
   </div>
 </dialog>
 
@@ -3753,15 +3826,16 @@ async function loadClientReports(c) {
   const box = $('#client-reports');
   $('#client-reports-box').hidden = true;
   box.innerHTML = '';
-  const { data, error } = await sb.from('reports').select('*').eq('client_id', c.id).order('work_date', { ascending: false }).limit(100);
-  if (error || !data?.length) return;
   $('#client-reports-box').hidden = false;
+  const { data, error } = await sb.from('reports').select('*').eq('client_id', c.id).order('work_date', { ascending: false }).limit(100);
+  if (error || !data?.length) { box.innerHTML = '<span class="small muted">Nessuno per ora.</span>'; return; }
   for (const r of data) {
     const row = document.createElement('div');
     row.className = 'cl-ev';
-    row.innerHTML = `<span class="muted">📝 ${itDate(r.work_date)}${r.started_at ? ' ' + esc(r.started_at) + '–' + esc(r.ended_at) : ''}</span>
+    row.innerHTML = `<span class="muted">${r.kind === 'mandatino' ? '📄 Mandatino ' + esc(r.number || '') + ' · ' : '📝 '}${itDate(r.work_date)}${r.started_at ? ' ' + esc(r.started_at) + '–' + esc(r.ended_at) : ''}</span>
       <span>${esc((r.description || '').split('\n')[0])} <span class="muted small">· ${esc(r.author === state.user.id ? 'tu' : (state.profiles.get(r.author)?.display_name || ''))}${r.signer ? ' · firmato da ' + esc(r.signer) : ''}</span></span>`;
     row.addEventListener('click', async () => {
+      if (!r.pdf_path) return toast('PDF non disponibile', true);
       const { data: u, error: e2 } = await sb.storage.from('archivio').createSignedUrl(r.pdf_path, 600);
       if (e2) return toast(resMissing(e2), true);
       window.open(u.signedUrl, '_blank', 'noopener');
@@ -4842,6 +4916,12 @@ async function loadAlerts() {
     .order('created_at', { ascending: false }).limit(200);
   if (error) { console.warn('allerte:', error.message); return; }
   state.alerts = data;
+  state.alertReports = new Map();
+  const ids = data.map((a) => a.id);
+  if (ids.length) {
+    const r = await sb.from('reports').select('id,alert_id,number,pdf_path').eq('kind', 'mandatino').in('alert_id', ids);
+    (r.data || []).forEach((x) => state.alertReports.set(x.alert_id, x));   // se manca la patch 017: nessun mandatino
+  }
   renderAlertButtons();
   if ($('#alert-dialog').open) renderAlertList();
   checkNewAlerts();
@@ -4873,20 +4953,25 @@ function alertItem(a) {
   const admin = state.profile?.role === 'admin';
   const el = document.createElement('div');
   el.className = `al-item ${a.resolved_at ? 'done' : ''} ${old ? 'old' : ''}`;
+  const rep = state.alertReports?.get(a.id);
   el.innerHTML = `<div class="al-msg">${esc(a.message)}</div>
     ${a.images?.length ? '<div class="al-thumbs" data-photos></div>' : ''}
+    ${a.resolve_note ? `<div class="al-note">✓ ${esc(a.resolve_note)}</div>` : ''}
     ${a.recipients?.length ? `<div class="small al-for">👤 Per: ${esc(a.recipients.map((id) => id === state.user.id ? 'te' : (state.profiles.get(id)?.display_name || '?')).join(', '))}</div>` : ''}
     <div class="al-meta"><span>${esc(authorName(a.author_id))}</span>·<span class="${old ? 'al-age' : ''}">${ago(new Date(a.created_at))}</span>
       ${a.resolved_at ? `· <span>✓ risolta da ${esc(authorName(a.resolved_by))} ${ago(new Date(a.resolved_at))}</span>` : ''}
+      ${a.edited_at ? '<span class="al-edited">· modificata</span>' : ''}
       <span class="spacer"></span>
+      ${mine || admin ? '<button class="btn small" data-a="edit">✏️ Modifica</button>' : ''}
+      ${rep ? `<button class="btn small" data-a="pdf">📄 Mandatino ${esc(rep.number || '')}</button>`
+        : a.resolved_at ? '<button class="btn small" data-a="mand">📝 Fai mandatino</button>' : ''}
       ${a.resolved_at ? '' : '<button class="btn small" data-a="ok">✓ Risolto</button>'}
       ${mine || admin ? '<button class="btn small danger" data-a="del">Elimina</button>' : ''}</div>`;
   if (a.images?.length) fillPhotos(el.querySelector('[data-photos]'), a.images);
-  el.querySelector('[data-a=ok]')?.addEventListener('click', async () => {
-    const { error } = await sb.from('alerts').update({ resolved_at: new Date().toISOString(), resolved_by: state.user.id }).eq('id', a.id);
-    if (error) return toast(errText(error), true);
-    loadAlerts();
-  });
+  el.querySelector('[data-a=ok]')?.addEventListener('click', () => openResolve(a));
+  el.querySelector('[data-a=edit]')?.addEventListener('click', () => startEditAlert(a));
+  el.querySelector('[data-a=mand]')?.addEventListener('click', () => openMandatino({ alert: a }));
+  el.querySelector('[data-a=pdf]')?.addEventListener('click', () => openReportPdf(rep));
   el.querySelector('[data-a=del]')?.addEventListener('click', async () => {
     if (!confirm('Eliminare questa allerta?')) return;
     const { error } = await sb.from('alerts').delete().eq('id', a.id);
@@ -4921,6 +5006,7 @@ $('#alert-x').addEventListener('click', () => $('#alert-dialog').close());
 // ---- destinatari: tutti oppure persone scelte
 let alertSome = false;
 const alertPicked = () => $$('#alert-people input:checked').map((i) => i.value);
+let alertEditing = null;   // { id, old: [percorsi foto] } quando si modifica un'allerta
 function renderAlertTo() {
   $('#alert-to-all').classList.toggle('active', !alertSome);
   $('#alert-to-some').classList.toggle('active', alertSome);
@@ -4938,7 +5024,7 @@ function renderAlertTo() {
 }
 function updateAlertSend() {
   const n = alertPicked().length;
-  $('#alert-send').textContent = !alertSome ? 'Invia allerta a tutti' : n ? `Invia allerta a ${n} ${n === 1 ? 'persona' : 'persone'}` : 'Scegli a chi inviarla';
+  $('#alert-send').textContent = alertEditing ? (alertSome && !n ? 'Scegli a chi inviarla' : '💾 Salva modifiche') : !alertSome ? 'Invia allerta a tutti' : n ? `Invia allerta a ${n} ${n === 1 ? 'persona' : 'persone'}` : 'Scegli a chi inviarla';
   $('#alert-send').disabled = alertSome && !n;
 }
 $('#alert-to-all').addEventListener('click', () => { alertSome = false; renderAlertTo(); });
@@ -4979,12 +5065,12 @@ function drawAlertThumbs() {
     t.className = 'al-thumb';
     t.innerHTML = `<img src="${p.url}" alt=""><button type="button" class="x" title="Togli">×</button>`;
     t.querySelector('img').onclick = () => showPhotos(alertPhotos.map((x) => x.url), i);
-    t.querySelector('.x').onclick = () => { URL.revokeObjectURL(p.url); alertPhotos.splice(i, 1); drawAlertThumbs(); };
+    t.querySelector('.x').onclick = () => { if (p.blob) URL.revokeObjectURL(p.url); alertPhotos.splice(i, 1); drawAlertThumbs(); };
     box.append(t);
   });
   $('#alert-pic-hint').hidden = alertPhotos.length > 0;
 }
-function clearAlertPhotos() { alertPhotos.forEach((p) => URL.revokeObjectURL(p.url)); alertPhotos = []; drawAlertThumbs(); }
+function clearAlertPhotos() { alertPhotos.forEach((p) => p.blob && URL.revokeObjectURL(p.url)); alertPhotos = []; drawAlertThumbs(); }
 $('#alert-cam').addEventListener('click', () => $('#alert-cam-in').click());
 $('#alert-pic').addEventListener('click', () => $('#alert-pic-in').click());
 ['#alert-cam-in', '#alert-pic-in'].forEach((id) => $(id).addEventListener('change', (e) => { addAlertPhotos(e.target.files); e.target.value = ''; }));
@@ -5045,6 +5131,361 @@ $('#photo-view').addEventListener('keydown', (e) => {
   if (e.key === 'ArrowRight') $('#pv-next').click();
 });
 
+// ---- MODIFICA di un'allerta già inviata (autore o amministratore) — SQL 017
+const NEED017 = 'Esegui su Supabase il file 017_allerte_modifica_mandatino.sql';
+const is017 = (e) => /resolve_note|edited_at|permission denied|kind|number|alert_id|column/i.test(e?.message || '');
+async function startEditAlert(a) {
+  clearAlertPhotos();
+  alertEditing = { id: a.id, old: a.images || [] };
+  $('#alert-text').value = a.message;
+  if (a.images?.length) {
+    const urls = await photoLinks(a.images);
+    alertPhotos = a.images.map((path, i) => ({ path, url: urls[i] }));
+  }
+  drawAlertThumbs();
+  alertSome = !!a.recipients?.length;
+  $('#alert-people').innerHTML = '';
+  renderAlertTo();
+  if (alertSome) $$('#alert-people input').forEach((i) => { i.checked = a.recipients.includes(i.value); });
+  $('#alert-edit-bar').hidden = false;
+  updateAlertSend();
+  $('#alert-form').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  $('#alert-text').focus();
+}
+function stopEditAlert() {
+  alertEditing = null;
+  $('#alert-edit-bar').hidden = true;
+  $('#alert-text').value = '';
+  clearAlertPhotos();
+  alertSome = false; $('#alert-people').innerHTML = ''; renderAlertTo();
+}
+$('#alert-edit-cancel').addEventListener('click', stopEditAlert);
+async function saveAlertEdit(txt, to) {
+  const added = [];
+  for (const p of alertPhotos) {
+    if (!p.blob) continue;
+    const path = `${state.teamId}/allerte/${crypto.randomUUID()}.jpg`;
+    const up = await sb.storage.from('archivio').upload(path, p.blob, { contentType: 'image/jpeg' });
+    if (up.error) { if (added.length) sb.storage.from('archivio').remove(added).catch(() => {}); return 'Foto non caricata: ' + up.error.message; }
+    added.push(path); p.path = path;
+  }
+  const images = alertPhotos.map((p) => p.path).filter(Boolean);
+  const row = { message: txt || (images.length ? '📷 Foto' : ''), images: images.length ? images : null, recipients: to?.length ? to : null };
+  const { error } = await sb.from('alerts').update(row).eq('id', alertEditing.id);
+  if (error) {
+    if (added.length) sb.storage.from('archivio').remove(added).catch(() => {});
+    return is017(error) ? NEED017 : errText(error);
+  }
+  const gone = alertEditing.old.filter((x) => !images.includes(x));
+  if (gone.length) sb.storage.from('archivio').remove(gone).catch(() => {});
+  return null;
+}
+
+// ---- RISOLTO: nota obbligatoria (+ mandatino)
+let resolving = null;
+function openResolve(a) {
+  resolving = a;
+  $('#resolve-msg').textContent = a.message;
+  $('#resolve-note').value = '';
+  $('#resolve-dialog').showModal();
+  setTimeout(() => $('#resolve-note').focus(), 30);
+}
+async function doResolve(thenMand) {
+  const a = resolving;
+  const note = $('#resolve-note').value.trim();
+  if (note.length < 3) { $('#resolve-note').focus(); return toast('Scrivi cosa è stato fatto (obbligatorio)', true); }
+  const { error } = await sb.from('alerts').update({ resolved_at: new Date().toISOString(), resolved_by: state.user.id, resolve_note: note }).eq('id', a.id);
+  if (error) return toast(is017(error) ? NEED017 : errText(error), true);
+  $('#resolve-dialog').close();
+  toast('✓ Allerta risolta');
+  loadAlerts();
+  if (thenMand) openMandatino({ alert: { ...a, resolve_note: note } });
+}
+$('#resolve-ok').addEventListener('click', () => doResolve(false));
+$('#resolve-mand').addEventListener('click', () => doResolve(true));
+$('#resolve-cancel').addEventListener('click', () => $('#resolve-dialog').close());
+
+// ---- MANDATINO (rapporto di intervento tecnico) ---------------------------------
+// modulo descritto in millimetri (A4): lo stesso che usa l'app per il PDF
+const MAND_SPEC = {"page":[210,297],"items":[{"t":"image","name":"logo","x":8,"y":8,"w":98,"h":35},{"t":"label","x":108,"y":12.5,"text":"RAPPORTO DI INTERVENTO TECNICO","size":10.5,"align":"center","bold":false,"w":94},{"t":"box","x":108,"y":16,"w":94,"h":27,"lw":0.35},{"t":"line","x1":108,"y1":21,"x2":202,"y2":21,"lw":0.25},{"t":"line","x1":108,"y1":28.5,"x2":202,"y2":28.5,"lw":0.25},{"t":"line","x1":108,"y1":33.5,"x2":202,"y2":33.5,"lw":0.25},{"t":"line","x1":160,"y1":16,"x2":160,"y2":43,"lw":0.25},{"t":"line","x1":182,"y1":28.5,"x2":182,"y2":43,"lw":0.25},{"t":"label","x":108,"y":19.4,"text":"CENTRO DI ASSISTENZA","size":5.6,"align":"center","bold":true,"w":52},{"t":"label","x":160,"y":19.4,"text":"MARCHIO DEL TECNICO","size":5.6,"align":"center","bold":true,"w":42},{"t":"label","x":108,"y":32,"text":"NUMERO RAPPORTO","size":5.6,"align":"center","bold":true,"w":52},{"t":"label","x":160,"y":32,"text":"DATA","size":5.6,"align":"center","bold":true,"w":22},{"t":"label","x":182,"y":32,"text":"ORA","size":5.6,"align":"center","bold":true,"w":20},{"t":"field","key":"center","x":109,"y":21.3,"w":50,"h":7,"size":8.5,"align":"center"},{"t":"field","key":"brand","x":161,"y":21.3,"w":40,"h":7,"size":10,"align":"center"},{"t":"field","key":"number","x":109,"y":34,"w":50,"h":8.5,"size":11,"align":"center"},{"t":"field","key":"date","x":161,"y":34,"w":20,"h":8.5,"size":9,"align":"center"},{"t":"field","key":"time","x":183,"y":34,"w":18,"h":8.5,"size":9,"align":"center"},{"t":"box","x":8,"y":48,"w":88,"h":9,"lw":0.3},{"t":"label","x":9,"y":50.3,"text":"RAGIONE SOCIALE","size":5.2,"align":"left","bold":false},{"t":"field","key":"c.name","x":9,"y":50.8,"w":86,"h":6.2,"size":9,"align":"left"},{"t":"box","x":96,"y":48,"w":44,"h":9,"lw":0.3},{"t":"label","x":97,"y":50.3,"text":"VIA","size":5.2,"align":"left","bold":false},{"t":"field","key":"c.street","x":97,"y":50.8,"w":42,"h":6.2,"size":9,"align":"left"},{"t":"box","x":140,"y":48,"w":10,"h":9,"lw":0.3},{"t":"label","x":141,"y":50.3,"text":"N.","size":5.2,"align":"left","bold":false},{"t":"field","key":"c.civic","x":141,"y":50.8,"w":8,"h":6.2,"size":9,"align":"left"},{"t":"box","x":150,"y":48,"w":36,"h":9,"lw":0.3},{"t":"label","x":151,"y":50.3,"text":"CITTÀ","size":5.2,"align":"left","bold":false},{"t":"field","key":"c.city","x":151,"y":50.8,"w":34,"h":6.2,"size":9,"align":"left"},{"t":"box","x":186,"y":48,"w":16,"h":9,"lw":0.3},{"t":"label","x":187,"y":50.3,"text":"C.A.P.","size":5.2,"align":"left","bold":false},{"t":"field","key":"c.zip","x":187,"y":50.8,"w":14,"h":6.2,"size":9,"align":"left"},{"t":"box","x":8,"y":57,"w":88,"h":9,"lw":0.3},{"t":"label","x":9,"y":59.3,"text":"E-MAIL","size":5.2,"align":"left","bold":false},{"t":"field","key":"c.email","x":9,"y":59.8,"w":86,"h":6.2,"size":9,"align":"left"},{"t":"box","x":96,"y":57,"w":48,"h":9,"lw":0.3},{"t":"label","x":97,"y":59.3,"text":"TEL.","size":5.2,"align":"left","bold":false},{"t":"field","key":"c.phone","x":97,"y":59.8,"w":46,"h":6.2,"size":9,"align":"left"},{"t":"box","x":144,"y":57,"w":58,"h":9,"lw":0.3},{"t":"label","x":145,"y":59.3,"text":"PARTITA I.V.A.","size":5.2,"align":"left","bold":false},{"t":"field","key":"c.vat","x":145,"y":59.8,"w":56,"h":6.2,"size":9,"align":"left"},{"t":"box","x":8,"y":66,"w":88,"h":9,"lw":0.3},{"t":"label","x":9,"y":68.3,"text":"UB. ESERCIZIO","size":5.2,"align":"left","bold":false},{"t":"field","key":"c.site","x":9,"y":68.8,"w":86,"h":6.2,"size":9,"align":"left"},{"t":"box","x":96,"y":66,"w":16,"h":9,"lw":0.3},{"t":"label","x":97,"y":68.3,"text":"C.A.P.","size":5.2,"align":"left","bold":false},{"t":"field","key":"c.site_zip","x":97,"y":68.8,"w":14,"h":6.2,"size":9,"align":"left"},{"t":"box","x":112,"y":66,"w":34,"h":9,"lw":0.3},{"t":"label","x":113,"y":68.3,"text":"CITTÀ","size":5.2,"align":"left","bold":false},{"t":"field","key":"c.site_city","x":113,"y":68.8,"w":32,"h":6.2,"size":9,"align":"left"},{"t":"box","x":146,"y":66,"w":30,"h":9,"lw":0.3},{"t":"label","x":147,"y":68.3,"text":"TEL.","size":5.2,"align":"left","bold":false},{"t":"field","key":"c.site_phone","x":147,"y":68.8,"w":28,"h":6.2,"size":9,"align":"left"},{"t":"box","x":176,"y":66,"w":26,"h":9,"lw":0.3},{"t":"label","x":177,"y":68.3,"text":"COD. UNIVOCO","size":5.2,"align":"left","bold":false},{"t":"field","key":"c.sdi","x":177,"y":68.8,"w":24,"h":6.2,"size":9,"align":"left"},{"t":"box","x":8,"y":75,"w":102,"h":9,"lw":0.3},{"t":"label","x":9,"y":77.3,"text":"IBAN","size":5.2,"align":"left","bold":false},{"t":"field","key":"c.iban","x":9,"y":77.8,"w":100,"h":6.2,"size":9,"align":"left"},{"t":"box","x":110,"y":75,"w":92,"h":9,"lw":0.3},{"t":"label","x":111,"y":77.3,"text":"CODICE FISCALE","size":5.2,"align":"left","bold":false},{"t":"field","key":"c.cf","x":111,"y":77.8,"w":90,"h":6.2,"size":9,"align":"left"},{"t":"box","x":8,"y":88,"w":194,"h":37.5,"lw":0.35},{"t":"label","x":8,"y":91.9,"text":"MODELLO","size":5.6,"align":"center","bold":false,"w":62},{"t":"label","x":70,"y":91.9,"text":"MATRICOLA","size":5.6,"align":"center","bold":false,"w":62},{"t":"line","x1":70,"y1":88,"x2":70,"y2":125.5,"lw":0.25},{"t":"label","x":132,"y":91.9,"text":"CONTATORI FINALI","size":5.6,"align":"center","bold":false,"w":38},{"t":"line","x1":132,"y1":88,"x2":132,"y2":125.5,"lw":0.25},{"t":"label","x":170,"y":91.9,"text":"SCAD. ABBON.","size":5.6,"align":"center","bold":false,"w":32},{"t":"line","x1":170,"y1":88,"x2":170,"y2":125.5,"lw":0.25},{"t":"line","x1":8,"y1":93.5,"x2":202,"y2":93.5,"lw":0.25},{"t":"field","key":"d0.model","x":9,"y":93.5,"w":60,"h":8,"size":9,"align":"left"},{"t":"field","key":"d0.serial","x":71,"y":93.5,"w":60,"h":8,"size":9,"align":"left"},{"t":"line","x1":151,"y1":93.5,"x2":151,"y2":101.5,"lw":0.2},{"t":"label","x":133,"y":96.1,"text":"PROG.","size":4.6,"align":"left","bold":false},{"t":"label","x":152,"y":96.1,"text":"Z1","size":4.6,"align":"left","bold":false},{"t":"field","key":"d0.prog","x":133,"y":95.5,"w":17.5,"h":6,"size":8,"align":"left"},{"t":"field","key":"d0.z1","x":152,"y":95.5,"w":17.5,"h":6,"size":8,"align":"left"},{"t":"field","key":"d0.expiry","x":171,"y":93.5,"w":30,"h":8,"size":9,"align":"center"},{"t":"line","x1":8,"y1":101.5,"x2":202,"y2":101.5,"lw":0.25},{"t":"field","key":"d1.model","x":9,"y":101.5,"w":60,"h":8,"size":9,"align":"left"},{"t":"field","key":"d1.serial","x":71,"y":101.5,"w":60,"h":8,"size":9,"align":"left"},{"t":"line","x1":151,"y1":101.5,"x2":151,"y2":109.5,"lw":0.2},{"t":"label","x":133,"y":104.1,"text":"PROG.","size":4.6,"align":"left","bold":false},{"t":"label","x":152,"y":104.1,"text":"Z1","size":4.6,"align":"left","bold":false},{"t":"field","key":"d1.prog","x":133,"y":103.5,"w":17.5,"h":6,"size":8,"align":"left"},{"t":"field","key":"d1.z1","x":152,"y":103.5,"w":17.5,"h":6,"size":8,"align":"left"},{"t":"field","key":"d1.expiry","x":171,"y":101.5,"w":30,"h":8,"size":9,"align":"center"},{"t":"line","x1":8,"y1":109.5,"x2":202,"y2":109.5,"lw":0.25},{"t":"field","key":"d2.model","x":9,"y":109.5,"w":60,"h":8,"size":9,"align":"left"},{"t":"field","key":"d2.serial","x":71,"y":109.5,"w":60,"h":8,"size":9,"align":"left"},{"t":"line","x1":151,"y1":109.5,"x2":151,"y2":117.5,"lw":0.2},{"t":"label","x":133,"y":112.1,"text":"PROG.","size":4.6,"align":"left","bold":false},{"t":"label","x":152,"y":112.1,"text":"Z1","size":4.6,"align":"left","bold":false},{"t":"field","key":"d2.prog","x":133,"y":111.5,"w":17.5,"h":6,"size":8,"align":"left"},{"t":"field","key":"d2.z1","x":152,"y":111.5,"w":17.5,"h":6,"size":8,"align":"left"},{"t":"field","key":"d2.expiry","x":171,"y":109.5,"w":30,"h":8,"size":9,"align":"center"},{"t":"line","x1":8,"y1":117.5,"x2":202,"y2":117.5,"lw":0.25},{"t":"field","key":"d3.model","x":9,"y":117.5,"w":60,"h":8,"size":9,"align":"left"},{"t":"field","key":"d3.serial","x":71,"y":117.5,"w":60,"h":8,"size":9,"align":"left"},{"t":"line","x1":151,"y1":117.5,"x2":151,"y2":125.5,"lw":0.2},{"t":"label","x":133,"y":120.1,"text":"PROG.","size":4.6,"align":"left","bold":false},{"t":"label","x":152,"y":120.1,"text":"Z1","size":4.6,"align":"left","bold":false},{"t":"field","key":"d3.prog","x":133,"y":119.5,"w":17.5,"h":6,"size":8,"align":"left"},{"t":"field","key":"d3.z1","x":152,"y":119.5,"w":17.5,"h":6,"size":8,"align":"left"},{"t":"field","key":"d3.expiry","x":171,"y":117.5,"w":30,"h":8,"size":9,"align":"center"},{"t":"box","x":8,"y":129,"w":194,"h":84.7,"lw":0.35},{"t":"label","x":8,"y":132.9,"text":"LAVORO/MATERIALE","size":5.6,"align":"center","bold":false,"w":114},{"t":"label","x":122,"y":132.9,"text":"QUANTITÀ","size":5.6,"align":"center","bold":false,"w":18},{"t":"line","x1":122,"y1":129,"x2":122,"y2":213.7,"lw":0.25},{"t":"label","x":140,"y":132.9,"text":"PREZZO","size":5.6,"align":"center","bold":false,"w":28},{"t":"line","x1":140,"y1":129,"x2":140,"y2":213.7,"lw":0.25},{"t":"label","x":168,"y":132.9,"text":"IMPORTO","size":5.6,"align":"center","bold":false,"w":34},{"t":"line","x1":168,"y1":129,"x2":168,"y2":213.7,"lw":0.25},{"t":"line","x1":8,"y1":134.5,"x2":202,"y2":134.5,"lw":0.25},{"t":"field","key":"l0.desc","x":9,"y":134.5,"w":112,"h":7.2,"size":8.5,"align":"left"},{"t":"field","key":"l0.qty","x":123,"y":134.5,"w":16,"h":7.2,"size":8.5,"align":"center"},{"t":"field","key":"l0.price","x":141,"y":134.5,"w":26,"h":7.2,"size":8.5,"align":"right"},{"t":"field","key":"l0.amount","x":169,"y":134.5,"w":32,"h":7.2,"size":8.5,"align":"right"},{"t":"line","x1":8,"y1":141.7,"x2":202,"y2":141.7,"lw":0.2},{"t":"field","key":"l1.desc","x":9,"y":141.7,"w":112,"h":7.2,"size":8.5,"align":"left"},{"t":"field","key":"l1.qty","x":123,"y":141.7,"w":16,"h":7.2,"size":8.5,"align":"center"},{"t":"field","key":"l1.price","x":141,"y":141.7,"w":26,"h":7.2,"size":8.5,"align":"right"},{"t":"field","key":"l1.amount","x":169,"y":141.7,"w":32,"h":7.2,"size":8.5,"align":"right"},{"t":"line","x1":8,"y1":148.9,"x2":202,"y2":148.9,"lw":0.2},{"t":"field","key":"l2.desc","x":9,"y":148.9,"w":112,"h":7.2,"size":8.5,"align":"left"},{"t":"field","key":"l2.qty","x":123,"y":148.9,"w":16,"h":7.2,"size":8.5,"align":"center"},{"t":"field","key":"l2.price","x":141,"y":148.9,"w":26,"h":7.2,"size":8.5,"align":"right"},{"t":"field","key":"l2.amount","x":169,"y":148.9,"w":32,"h":7.2,"size":8.5,"align":"right"},{"t":"line","x1":8,"y1":156.1,"x2":202,"y2":156.1,"lw":0.2},{"t":"field","key":"l3.desc","x":9,"y":156.1,"w":112,"h":7.2,"size":8.5,"align":"left"},{"t":"field","key":"l3.qty","x":123,"y":156.1,"w":16,"h":7.2,"size":8.5,"align":"center"},{"t":"field","key":"l3.price","x":141,"y":156.1,"w":26,"h":7.2,"size":8.5,"align":"right"},{"t":"field","key":"l3.amount","x":169,"y":156.1,"w":32,"h":7.2,"size":8.5,"align":"right"},{"t":"line","x1":8,"y1":163.3,"x2":202,"y2":163.3,"lw":0.2},{"t":"field","key":"l4.desc","x":9,"y":163.3,"w":112,"h":7.2,"size":8.5,"align":"left"},{"t":"field","key":"l4.qty","x":123,"y":163.3,"w":16,"h":7.2,"size":8.5,"align":"center"},{"t":"field","key":"l4.price","x":141,"y":163.3,"w":26,"h":7.2,"size":8.5,"align":"right"},{"t":"field","key":"l4.amount","x":169,"y":163.3,"w":32,"h":7.2,"size":8.5,"align":"right"},{"t":"line","x1":8,"y1":170.5,"x2":202,"y2":170.5,"lw":0.2},{"t":"field","key":"l5.desc","x":9,"y":170.5,"w":112,"h":7.2,"size":8.5,"align":"left"},{"t":"field","key":"l5.qty","x":123,"y":170.5,"w":16,"h":7.2,"size":8.5,"align":"center"},{"t":"field","key":"l5.price","x":141,"y":170.5,"w":26,"h":7.2,"size":8.5,"align":"right"},{"t":"field","key":"l5.amount","x":169,"y":170.5,"w":32,"h":7.2,"size":8.5,"align":"right"},{"t":"line","x1":8,"y1":177.7,"x2":202,"y2":177.7,"lw":0.2},{"t":"field","key":"l6.desc","x":9,"y":177.7,"w":112,"h":7.2,"size":8.5,"align":"left"},{"t":"field","key":"l6.qty","x":123,"y":177.7,"w":16,"h":7.2,"size":8.5,"align":"center"},{"t":"field","key":"l6.price","x":141,"y":177.7,"w":26,"h":7.2,"size":8.5,"align":"right"},{"t":"field","key":"l6.amount","x":169,"y":177.7,"w":32,"h":7.2,"size":8.5,"align":"right"},{"t":"line","x1":8,"y1":184.9,"x2":202,"y2":184.9,"lw":0.2},{"t":"field","key":"l7.desc","x":9,"y":184.9,"w":112,"h":7.2,"size":8.5,"align":"left"},{"t":"field","key":"l7.qty","x":123,"y":184.9,"w":16,"h":7.2,"size":8.5,"align":"center"},{"t":"field","key":"l7.price","x":141,"y":184.9,"w":26,"h":7.2,"size":8.5,"align":"right"},{"t":"field","key":"l7.amount","x":169,"y":184.9,"w":32,"h":7.2,"size":8.5,"align":"right"},{"t":"line","x1":8,"y1":192.1,"x2":202,"y2":192.1,"lw":0.2},{"t":"field","key":"l8.desc","x":9,"y":192.1,"w":112,"h":7.2,"size":8.5,"align":"left"},{"t":"field","key":"l8.qty","x":123,"y":192.1,"w":16,"h":7.2,"size":8.5,"align":"center"},{"t":"field","key":"l8.price","x":141,"y":192.1,"w":26,"h":7.2,"size":8.5,"align":"right"},{"t":"field","key":"l8.amount","x":169,"y":192.1,"w":32,"h":7.2,"size":8.5,"align":"right"},{"t":"line","x1":8,"y1":199.3,"x2":202,"y2":199.3,"lw":0.3},{"t":"label","x":9,"y":201.60000000000002,"text":"DIRITTO FISSO DI CHIAMATA","size":5.2,"align":"left","bold":false},{"t":"field","key":"call.desc","x":9,"y":201.3,"w":112,"h":5.2,"size":8.5,"align":"left"},{"t":"field","key":"call.qty","x":123,"y":199.3,"w":16,"h":7.2,"size":8.5,"align":"center"},{"t":"field","key":"call.price","x":141,"y":199.3,"w":26,"h":7.2,"size":8.5,"align":"right"},{"t":"field","key":"call.amount","x":169,"y":199.3,"w":32,"h":7.2,"size":8.5,"align":"right"},{"t":"line","x1":8,"y1":206.5,"x2":202,"y2":206.5,"lw":0.3},{"t":"label","x":9,"y":209.5,"text":"ORE DI","size":5.2,"align":"left","bold":false},{"t":"label","x":9,"y":211.9,"text":"LAVORO","size":5.2,"align":"left","bold":false},{"t":"line","x1":19,"y1":206.5,"x2":19,"y2":213.7,"lw":0.2},{"t":"field","key":"work_hours","x":20,"y":206.5,"w":20,"h":7.2,"size":9,"align":"center"},{"t":"label","x":43,"y":211.1,"text":"+","size":8,"align":"left","bold":false},{"t":"line","x1":48,"y1":206.5,"x2":48,"y2":213.7,"lw":0.2},{"t":"label","x":49,"y":209.5,"text":"ORE DI","size":5.2,"align":"left","bold":false},{"t":"label","x":49,"y":211.9,"text":"VIAGGIO","size":5.2,"align":"left","bold":false},{"t":"line","x1":60,"y1":206.5,"x2":60,"y2":213.7,"lw":0.2},{"t":"field","key":"travel_hours","x":61,"y":206.5,"w":20,"h":7.2,"size":9,"align":"center"},{"t":"field","key":"hours.qty","x":123,"y":206.5,"w":16,"h":7.2,"size":8.5,"align":"center"},{"t":"field","key":"hours.price","x":141,"y":206.5,"w":26,"h":7.2,"size":8.5,"align":"right"},{"t":"field","key":"hours.amount","x":169,"y":206.5,"w":32,"h":7.2,"size":8.5,"align":"right"},{"t":"box","x":8,"y":217.7,"w":88,"h":52,"lw":0.35},{"t":"label","x":11,"y":223.7,"text":"PER RICEVUTA","size":5.6,"align":"left","bold":false},{"t":"label","x":11,"y":226.1,"text":"(IVA INCLUSA)","size":5.6,"align":"left","bold":false},{"t":"box","x":46,"y":220.7,"w":6,"h":6.5,"lw":0.2},{"t":"box","x":52,"y":220.7,"w":6,"h":6.5,"lw":0.2},{"t":"box","x":58,"y":220.7,"w":6,"h":6.5,"lw":0.2},{"t":"box","x":64,"y":220.7,"w":6,"h":6.5,"lw":0.2},{"t":"box","x":70,"y":220.7,"w":6,"h":6.5,"lw":0.2},{"t":"box","x":76,"y":220.7,"w":6,"h":6.5,"lw":0.2},{"t":"field","key":"receipt","x":46,"y":220.7,"w":36,"h":6.5,"size":9,"align":"right"},{"t":"label","x":11,"y":239.7,"text":"A MEZZO","size":5.6,"align":"left","bold":false},{"t":"line","x1":24,"y1":240.2,"x2":92,"y2":240.2,"lw":0.2},{"t":"field","key":"paid_by","x":25,"y":233.7,"w":66,"h":6.5,"size":9,"align":"left"},{"t":"label","x":11,"y":263.7,"text":"FIRMA DEL TECNICO","size":5.6,"align":"left","bold":false},{"t":"line","x1":36,"y1":264.2,"x2":92,"y2":264.2,"lw":0.2},{"t":"field","key":"technician","x":37,"y":264.7,"w":55,"h":4,"size":6.5,"align":"center"},{"t":"sig","key":"sig_tech","x":38,"y":247.7,"w":52,"h":16},{"t":"box","x":100,"y":216.7,"w":62,"h":26,"lw":0.35},{"t":"label","x":100,"y":220.89999999999998,"text":"ULTIMAZIONE INTERVENTO","size":5.6,"align":"center","bold":false,"w":62},{"t":"line","x1":100,"y1":222.2,"x2":162,"y2":222.2,"lw":0.25},{"t":"line","x1":100,"y1":232.2,"x2":162,"y2":232.2,"lw":0.2},{"t":"label","x":101,"y":224.7,"text":"ORA","size":5.2,"align":"left","bold":false},{"t":"field","key":"end_time","x":101,"y":225.2,"w":60,"h":7,"size":9.5,"align":"left"},{"t":"label","x":101,"y":234.7,"text":"DATA","size":5.2,"align":"left","bold":false},{"t":"field","key":"end_date","x":101,"y":235.2,"w":60,"h":7,"size":9.5,"align":"left"},{"t":"box","x":162,"y":225.7,"w":40,"h":11,"lw":0.35},{"t":"line","x1":162,"y1":225.7,"x2":162,"y2":236.7,"lw":0.25},{"t":"label","x":163,"y":229.7,"text":"TOTALE IMPONIBILE","size":5.2,"align":"left","bold":false},{"t":"label","x":163,"y":232.1,"text":"+ IMPOSTA","size":5.2,"align":"left","bold":false},{"t":"field","key":"total","x":182,"y":225.7,"w":19,"h":11,"size":9.5,"align":"right"},{"t":"line","x1":182,"y1":225.7,"x2":182,"y2":236.7,"lw":0.2},{"t":"sig","key":"sig_client","x":120,"y":247.7,"w":80,"h":19},{"t":"line","x1":110,"y1":267.7,"x2":202,"y2":267.7,"lw":0.25},{"t":"label","x":110,"y":270.7,"text":"FIRMA DEL CLIENTE","size":5.6,"align":"center","bold":false,"w":92},{"t":"field","key":"signer","x":110,"y":271.7,"w":92,"h":4,"size":6.5,"align":"center"},{"t":"label","x":8,"y":273.7,"text":"LA PRESENTE VIENE RILASCIATA A TITOLO DI RICEVUTA PROVVISO-","size":5.6,"align":"left","bold":false},{"t":"label","x":8,"y":276.3,"text":"RIA A CUI FARÀ SEGUITO REGOLARE FATTURA","size":5.6,"align":"left","bold":false}]};
+const MAND_CENTER = 'TDS - Toscana Data Service srl', MAND_BRAND = 'TDS';
+const mand = { data: {}, sig: {}, alert: null, client: null, auto: new Set() };
+const mandMoneyKeys = () => [...Array(9).keys()].map((i) => `l${i}`).concat(['call', 'hours']);
+const num = (v) => { const n = parseFloat(String(v || '').replace(/[€\s]/g, '').replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.')); return isNaN(n) ? null : n; };
+const money = (n) => n.toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const itNow = () => { const d = new Date(); return { date: d.toLocaleDateString('it-IT', { day: '2-digit', month: '2-digit', year: 'numeric' }), time: d.toTimeString().slice(0, 5) }; };
+
+function wrapWords(text, max) {
+  const out = [];
+  for (const para of String(text || '').split(/\n+/)) {
+    let cur = '';
+    for (const w of para.split(/\s+/).filter(Boolean)) {
+      if ((cur + ' ' + w).trim().length > max && cur) { out.push(cur); cur = w; } else cur = (cur + ' ' + w).trim();
+    }
+    if (cur) out.push(cur);
+  }
+  return out;
+}
+
+function mandFillClient(c) {
+  mand.client = c;
+  const d = mand.data;
+  const m = (c.address || '').match(/^(.*?)[,\s]+(\d+[a-zA-Z]?(?:\/\w+)?)\s*$/);
+  Object.assign(d, {
+    'c.name': c.name || '', 'c.street': m ? m[1] : (c.address || ''), 'c.civic': m ? m[2] : '',
+    'c.city': [c.city, c.province ? `(${c.province})` : ''].filter(Boolean).join(' '), 'c.zip': c.zip || '',
+    'c.email': c.email || c.pec || '', 'c.phone': c.phone || '', 'c.vat': c.vat || '', 'c.cf': c.tax_code || '', 'c.sdi': c.sdi || '',
+  });
+  const devs = (state.devByClient.get(c.id) || []).slice(0, 4);
+  for (let i = 0; i < 4; i++) {
+    const v = devs[i];
+    d[`d${i}.model`] = v ? [v.brand, v.model].filter(Boolean).join(' ') : (d[`d${i}.model`] || '');
+    d[`d${i}.serial`] = v ? v.serial : (d[`d${i}.serial`] || '');
+  }
+  if (!d.signer && c.contact) d.signer = c.contact;
+}
+
+function openMandatino({ alert = null, client = null } = {}) {
+  const now = itNow();
+  mand.alert = alert; mand.client = null; mand.sig = {}; mand.auto = new Set();
+  const me = state.profile?.display_name || '';
+  mand.data = { center: MAND_CENTER, brand: MAND_BRAND, number: '', date: now.date, time: now.time, end_date: now.date, end_time: now.time, technician: me };
+  const lines = [];
+  if (alert) {
+    lines.push(...wrapWords('Segnalazione: ' + alert.message, 78).slice(0, 4));
+    if (alert.resolve_note) lines.push(...wrapWords('Intervento: ' + alert.resolve_note, 78).slice(0, 4));
+  }
+  lines.slice(0, 9).forEach((t, i) => { mand.data[`l${i}.desc`] = t; });
+  if (!client && alert) {   // nome di un cliente nel testo dell'allerta? lo propongo già
+    const msg = alert.message.toLowerCase();
+    client = state.clients.filter((c) => c.name.length >= 4 && msg.includes(c.name.toLowerCase())).sort((a, b) => b.name.length - a.name.length)[0] || null;
+  }
+  if (client) mandFillClient(client);
+  $('#mand-client').value = client ? client.name : '';
+  $('#mand-clients').innerHTML = state.clients.map((c) => `<option value="${esc(c.name)}">${esc([c.vat, c.city].filter(Boolean).join(' · '))}</option>`).join('');
+  $('#mand-sub').textContent = alert ? '· dall\'allerta' : '';
+  $('#mand-save').disabled = false;
+  $('#mand-dialog').showModal();
+  requestAnimationFrame(drawMandPaper);
+}
+$('#mand-x').addEventListener('click', () => $('#mand-dialog').close());
+$('#mand-cancel').addEventListener('click', () => $('#mand-dialog').close());
+$('#client-mand')?.addEventListener('click', () => openMandatino({ client: clientEditing || null }));
+$('#mand-client').addEventListener('change', (e) => {
+  const q = e.target.value.trim().toLowerCase();
+  const c = state.clients.find((x) => x.name.toLowerCase() === q) || state.clients.find((x) => x.vat && x.vat === q)
+    || state.clients.find((x) => x.name.toLowerCase().includes(q));
+  if (!c) return;
+  e.target.value = c.name;
+  mandFillClient(c);
+  drawMandPaper();
+});
+window.addEventListener('resize', () => { if ($('#mand-dialog').open) drawMandPaper(); });
+
+function drawMandPaper() {
+  const wrap = $('#mand-wrap'), paper = $('#mand-paper');
+  const [W, H] = MAND_SPEC.page;
+  const k = Math.max(3.4, (wrap.clientWidth - 18) / W);   // pixel per millimetro (sotto i 3,4 si scorre)
+  paper.style.width = W * k + 'px'; paper.style.height = H * k + 'px';
+  paper.innerHTML = '';
+  const px = (mm) => mm * k + 'px';
+  const pt = (p) => p * 0.3528 * k + 'px';
+  for (const it of MAND_SPEC.items) {
+    let el;
+    if (it.t === 'box') {
+      el = document.createElement('div'); el.className = 'mb';
+      Object.assign(el.style, { left: px(it.x), top: px(it.y), width: px(it.w), height: px(it.h), borderWidth: Math.max(1, it.lw * k * .9) + 'px' });
+    } else if (it.t === 'line') {
+      el = document.createElement('div'); el.className = 'mb';
+      const bw = Math.max(1, it.lw * k * .9) + 'px';
+      if (it.y1 === it.y2) Object.assign(el.style, { left: px(it.x1), top: px(it.y1), width: px(it.x2 - it.x1), borderTopWidth: bw });
+      else Object.assign(el.style, { left: px(it.x1), top: px(it.y1), height: px(it.y2 - it.y1), borderLeftWidth: bw });
+    } else if (it.t === 'label') {
+      el = document.createElement('span'); el.className = 'ml'; el.textContent = it.text;
+      const fs = it.size * 0.3528;
+      Object.assign(el.style, { left: px(it.x), top: px(it.y - fs * .78), fontSize: pt(it.size), fontWeight: it.bold ? '700' : '400' });
+      if (it.align === 'center') Object.assign(el.style, { width: px(it.w), textAlign: 'center' });
+    } else if (it.t === 'image') {
+      el = document.createElement('img'); el.className = 'logo'; el.src = 'img/tds-header.jpg'; el.alt = 'TDS';
+      Object.assign(el.style, { left: px(it.x), top: px(it.y), width: px(it.w), height: px(it.h) });
+    } else if (it.t === 'field') {
+      el = document.createElement('input'); el.className = 'mf' + (it.align === 'center' ? ' c' : it.align === 'right' ? ' r' : '');
+      el.dataset.key = it.key; el.value = mand.data[it.key] ?? '';
+      if (it.key === 'number') { el.readOnly = true; el.placeholder = 'automatico'; }
+      Object.assign(el.style, { left: px(it.x), top: px(it.y + .3), width: px(it.w), height: px(it.h - .6), fontSize: pt(it.size) });
+      el.addEventListener('input', () => { mand.data[it.key] = el.value; mand.auto.delete(it.key); mandRecalc(it.key); });
+    } else if (it.t === 'sig') {
+      el = document.createElement('div'); el.className = 'ms';
+      Object.assign(el.style, { left: px(it.x), top: px(it.y), width: px(it.w), height: px(it.h) });
+      el.innerHTML = mand.sig[it.key] ? `<img src="${mand.sig[it.key]}" alt="firma">` : (it.key === 'sig_client' ? '✍️ firma del cliente' : '✍️ firma del tecnico');
+      el.addEventListener('click', () => openSignature(it.key));
+    }
+    if (el) paper.append(el);
+  }
+}
+// importo = quantità × prezzo, totale = somma degli importi (se non li hai scritti a mano)
+function mandRecalc(key) {
+  const d = mand.data;
+  const [row, f] = key.split('.');
+  if ((f === 'qty' || f === 'price') && mandMoneyKeys().includes(row)) {
+    const q = num(d[`${row}.qty`]) ?? (d[`${row}.price`] ? 1 : null), p = num(d[`${row}.price`]);
+    const ak = `${row}.amount`;
+    if (q != null && p != null && (!d[ak] || mand.auto.has(ak))) { d[ak] = money(q * p); mand.auto.add(ak); }
+    else if (mand.auto.has(ak) && (p == null)) { d[ak] = ''; }
+  }
+  if (f === 'amount' || f === 'qty' || f === 'price') {
+    if (!d.total || mand.auto.has('total')) {
+      const sum = mandMoneyKeys().map((r) => num(d[`${r}.amount`])).filter((n) => n != null);
+      d.total = sum.length ? money(sum.reduce((a, b) => a + b, 0)) : '';
+      mand.auto.add('total');
+    }
+  }
+  $$('#mand-paper input.mf').forEach((i) => { if (i.dataset.key !== key && (mand.data[i.dataset.key] ?? '') !== i.value) i.value = mand.data[i.dataset.key] ?? ''; });
+}
+
+// ---- firma
+let sigKey = null, sigStrokes = [];
+function openSignature(key) {
+  sigKey = key; sigStrokes = [];
+  $('#sig-title').textContent = key === 'sig_client' ? 'Firma del cliente' : 'Firma del tecnico';
+  const c = $('#sig-canvas');
+  c.getContext('2d').clearRect(0, 0, c.width, c.height);
+  $('#sig-dialog').showModal();
+}
+{
+  const c = $('#sig-canvas'), g = c.getContext('2d');
+  let drawing = false;
+  const pos = (e) => { const r = c.getBoundingClientRect(); return [(e.clientX - r.left) * c.width / r.width, (e.clientY - r.top) * c.height / r.height]; };
+  c.addEventListener('pointerdown', (e) => { drawing = true; c.setPointerCapture(e.pointerId); sigStrokes.push([pos(e)]); });
+  c.addEventListener('pointermove', (e) => {
+    if (!drawing) return;
+    const s = sigStrokes[sigStrokes.length - 1], p = pos(e), q = s[s.length - 1];
+    s.push(p);
+    g.strokeStyle = '#14205a'; g.lineWidth = 4; g.lineCap = g.lineJoin = 'round';
+    g.beginPath(); g.moveTo(q[0], q[1]); g.lineTo(p[0], p[1]); g.stroke();
+  });
+  const end = () => { drawing = false; };
+  c.addEventListener('pointerup', end); c.addEventListener('pointercancel', end);
+  $('#sig-clear').addEventListener('click', () => { sigStrokes = []; g.clearRect(0, 0, c.width, c.height); });
+  $('#sig-cancel').addEventListener('click', () => $('#sig-dialog').close());
+  $('#sig-ok').addEventListener('click', () => {
+    if (sigStrokes.some((s) => s.length > 1)) {
+      // ritaglio attorno alla firma (PDF più leggero)
+      const pts = sigStrokes.flat();
+      const x0 = Math.max(0, Math.min(...pts.map((p) => p[0])) - 8), y0 = Math.max(0, Math.min(...pts.map((p) => p[1])) - 8);
+      const x1 = Math.min(c.width, Math.max(...pts.map((p) => p[0])) + 8), y1 = Math.min(c.height, Math.max(...pts.map((p) => p[1])) + 8);
+      const k = Math.min(1, 500 / (x1 - x0));
+      const o = document.createElement('canvas');
+      o.width = Math.max(1, Math.round((x1 - x0) * k)); o.height = Math.max(1, Math.round((y1 - y0) * k));
+      o.getContext('2d').drawImage(c, x0, y0, x1 - x0, y1 - y0, 0, 0, o.width, o.height);
+      mand.sig[sigKey] = o.toDataURL('image/png');
+    } else delete mand.sig[sigKey];
+    $('#sig-dialog').close();
+    drawMandPaper();
+  });
+}
+
+// ---- PDF
+let pdfLib = null;
+function loadPdfLib() {
+  if (pdfLib) return pdfLib;
+  pdfLib = new Promise((ok, ko) => {
+    const s = document.createElement('script');
+    s.src = 'https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js';
+    s.onload = () => ok(window.jspdf.jsPDF);
+    s.onerror = () => { pdfLib = null; ko(new Error('Non riesco a caricare il generatore di PDF: controlla internet')); };
+    document.head.append(s);
+  });
+  return pdfLib;
+}
+let logoData = null;
+async function mandLogo() {
+  if (logoData) return logoData;
+  const b = await (await fetch('img/tds-header.jpg')).blob();
+  logoData = await new Promise((ok) => { const r = new FileReader(); r.onload = () => ok(r.result); r.readAsDataURL(b); });
+  return logoData;
+}
+const imgSize = (src) => new Promise((ok) => { const i = new Image(); i.onload = () => ok([i.width, i.height]); i.onerror = () => ok([3, 1]); i.src = src; });
+async function buildMandPdf(data, sig) {
+  const jsPDF = await loadPdfLib();
+  const doc = new jsPDF({ unit: 'mm', format: 'a4', compress: true });
+  const logo = await mandLogo().catch(() => null);
+  doc.setTextColor(20, 20, 20); doc.setDrawColor(25, 25, 25);
+  for (const it of MAND_SPEC.items) {
+    if (it.t === 'box') { doc.setLineWidth(it.lw); doc.rect(it.x, it.y, it.w, it.h); }
+    else if (it.t === 'line') { doc.setLineWidth(it.lw); doc.line(it.x1, it.y1, it.x2, it.y2); }
+    else if (it.t === 'label') {
+      doc.setFont('helvetica', it.bold ? 'bold' : 'normal'); doc.setFontSize(it.size); doc.setTextColor(20, 20, 20);
+      if (it.align === 'center') doc.text(it.text, it.x + it.w / 2, it.y, { align: 'center' }); else doc.text(it.text, it.x, it.y);
+    } else if (it.t === 'image' && logo) doc.addImage(logo, 'JPEG', it.x, it.y, it.w, it.h, 'logo', 'FAST');
+    else if (it.t === 'field') {
+      const v = String(data[it.key] ?? '').trim();
+      if (!v) continue;
+      let fs = it.size;
+      doc.setFont('helvetica', it.key === 'number' ? 'bold' : 'normal'); doc.setTextColor(16, 30, 100);
+      doc.setFontSize(fs);
+      while (doc.getTextWidth(v) > it.w - 1 && fs > 5.5) { fs -= 0.5; doc.setFontSize(fs); }
+      let t = v;
+      while (doc.getTextWidth(t) > it.w - 1 && t.length > 1) t = t.slice(0, -1);
+      const y = it.y + it.h / 2 + fs * 0.3528 * 0.36;
+      if (it.align === 'center') doc.text(t, it.x + it.w / 2, y, { align: 'center' });
+      else if (it.align === 'right') doc.text(t, it.x + it.w - 0.8, y, { align: 'right' });
+      else doc.text(t, it.x + 0.5, y);
+    } else if (it.t === 'sig' && sig[it.key]) {
+      const [iw, ih] = await imgSize(sig[it.key]);
+      const k = Math.min(it.w / iw, it.h / ih), w = iw * k, h = ih * k;
+      doc.addImage(sig[it.key], 'PNG', it.x + (it.w - w) / 2, it.y + (it.h - h) / 2, w, h, undefined, 'FAST');
+    }
+  }
+  return doc;
+}
+function isoFromIt(s) {
+  const m = String(s || '').match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{2,4})$/);
+  if (!m) return new Date().toISOString().slice(0, 10);
+  const y = m[3].length === 2 ? '20' + m[3] : m[3];
+  return `${y}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+}
+$('#mand-save').addEventListener('click', async () => {
+  const d = { ...mand.data };
+  $$('#mand-paper input.mf').forEach((i) => { d[i.dataset.key] = i.value.trim(); });
+  if (!d['c.name']) return toast('Scrivi almeno la ragione sociale del cliente', true);
+  const btn = $('#mand-save');
+  btn.disabled = true; btn.textContent = 'Salvo…';
+  try {
+    await loadPdfLib();
+    const desc = [...Array(9).keys()].map((i) => d[`l${i}.desc`]).filter(Boolean).join('\n');
+    const row = {
+      kind: 'mandatino', alert_id: mand.alert?.id || null, client_id: mand.client?.id || null,
+      work_date: isoFromIt(d.date), started_at: d.time || '', ended_at: d.end_time || '',
+      description: desc, materials: '', signer: d.signer || '', data: d,
+    };
+    const ins = await sb.from('reports').insert(row).select('id,number').single();
+    if (ins.error) throw new Error(is017(ins.error) ? NEED017 : errText(ins.error));
+    d.number = ins.data.number;
+    const doc = await buildMandPdf(d, mand.sig);
+    const blob = doc.output('blob');
+    const name = `Mandatino ${d.number.replace('/', '-')} ${d['c.name']}`.replace(/[\\/:*?"<>|]+/g, ' ').slice(0, 80) + '.pdf';
+    const path = `${state.teamId}/rapportini/${row.work_date}/mandatino-${d.number.replace('/', '-')}-${crypto.randomUUID().slice(0, 6)}.pdf`;
+    const up = await sb.storage.from('archivio').upload(path, blob, { contentType: 'application/pdf' });
+    if (up.error) toast('PDF creato ma non salvato nel cloud: ' + up.error.message, true);
+    else await sb.from('reports').update({ pdf_path: path }).eq('id', ins.data.id);
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = name; document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    toast(`📝 Mandatino ${d.number} salvato`);
+    $('#mand-dialog').close();
+    loadAlerts();
+    if (mand.client && $('#client-dialog')?.open) loadClientReports(mand.client).catch(() => {});
+  } catch (e) { toast(e.message, true); }
+  finally { btn.disabled = false; btn.textContent = '💾 Salva e crea PDF'; }
+});
+async function openReportPdf(r) {
+  if (!r?.pdf_path) return toast('PDF non disponibile', true);
+  const { data: u, error } = await sb.storage.from('archivio').createSignedUrl(r.pdf_path, 600);
+  if (error) return toast(errText(error), true);
+  window.open(u.signedUrl, '_blank', 'noopener');
+}
+
 async function sendAlert(message, recipients = null, photos = []) {
   const row = { message: message.trim() || (photos.length ? '📷 Foto' : '') };
   if (recipients?.length) row.recipients = recipients;
@@ -5077,7 +5518,15 @@ $('#alert-form').addEventListener('submit', async (e) => {
   if (alertSome && !to.length) return toast('Scegli almeno una persona', true);
   const btn = $('#alert-send');
   btn.disabled = true;
-  const err = await sendAlert(txt, to, alertPhotos.map((p) => p.blob));
+  if (alertEditing) {
+    const err2 = await saveAlertEdit(txt, to);
+    btn.disabled = false;
+    if (err2) { updateAlertSend(); return toast(err2, true); }
+    stopEditAlert();
+    toast('Allerta modificata');
+    return loadAlerts();
+  }
+  const err = await sendAlert(txt, to, alertPhotos.filter((p) => p.blob).map((p) => p.blob));
   btn.disabled = false;
   if (err) { updateAlertSend(); return toast(/recipients/.test(err) ? 'Per inviarla solo ad alcune persone esegui su Supabase il file 014_allerte_destinatari.sql' : err, true); }
   $('#alert-text').value = '';
