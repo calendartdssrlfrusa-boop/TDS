@@ -284,6 +284,15 @@ input.chip { padding: .2rem .5rem; }
 .q-cal .mini-grid button.has::after { content: ""; position: absolute; left: 50%; bottom: 1px; width: 4px; height: 4px; margin-left: -2px; border-radius: 50%; background: var(--accent); }
 .q-cal .mini-grid button.today.has::after { background: #fff; }
 .q-cal .mini-grid button.sel:not(.today) { box-shadow: inset 0 0 0 2px var(--accent); }
+/* giorni festivi (domeniche e festività) */
+.mini-grid button.fest:not(.today) { color: #d93025; font-weight: 600; }
+.fc .fc-daygrid-day.festivo, .fc .fc-timegrid-col.festivo { background: rgba(217,48,37,.055); }
+.fc .fc-daygrid-day.festivo .fc-daygrid-day-number, .fc .fc-col-header-cell.festivo .dh-w, .fc .fc-col-header-cell.festivo .dh:not(.today) .dh-n, .fc .fc-col-header-cell.festivo { color: #d93025; }
+.fest-name { font-size: .62rem; color: #d93025; font-weight: 600; padding: 3px 4px 0; line-height: 1.1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.fc-daygrid-day-top { flex-direction: row-reverse; justify-content: space-between; align-items: flex-start; }
+@media (prefers-color-scheme: dark) { .fc .fc-daygrid-day.festivo, .fc .fc-timegrid-col.festivo { background: rgba(255,90,80,.08); } }
+/* eventi retrodatati (inseriti quando erano già passati) */
+.fc-event.ev-retro { border-style: dashed !important; background-image: repeating-linear-gradient(135deg, transparent 0 6px, rgba(141,110,99,.18) 6px 9px) !important; }
 .q-day-h { font-size: .8rem; font-weight: 600; margin: .15rem 0 0; display: flex; align-items: center; justify-content: space-between; }
 #q-day { max-height: 140px; overflow-y: auto; }
 .q-row { display: grid; grid-template-columns: 92px 1fr; gap: .4rem; font-size: .82rem; padding: .25rem .3rem; border-radius: 6px; }
@@ -1137,6 +1146,17 @@ dialog::backdrop { background: rgba(15, 17, 40, .35); backdrop-filter: blur(4px)
     <div class="al-list" id="alert-open"></div>
     <h3 id="alert-done-h">Risolte negli ultimi 7 giorni</h3>
     <div class="al-list" id="alert-done"></div>
+    <div class="row" style="justify-content:center;margin-top:.6rem"><button type="button" class="btn" id="alert-hist-btn">📜 Storico di tutte le allerte</button></div>
+    <div id="alert-hist" hidden>
+      <h3 style="display:flex;align-items:center;gap:.5rem">📜 Storico <span class="spacer" style="flex:1"></span>
+        <button type="button" class="btn small" id="alert-hist-close">Chiudi storico</button></h3>
+      <input id="alert-hist-q" placeholder="Cerca nel testo o nella nota (es. cliente, stampante…)" autocomplete="off" style="width:100%">
+      <div class="mv-tabs" id="alert-hist-tabs" style="margin:.5rem 0">
+        <button type="button" data-f="tutte" class="active">Tutte</button><button type="button" data-f="risolte">✓ Risolte</button><button type="button" data-f="aperte">Aperte</button><button type="button" data-f="foto">📷 Con foto</button>
+      </div>
+      <div class="al-list" id="alert-hist-list"></div>
+      <div class="row" style="justify-content:center;margin-top:.5rem"><button type="button" class="btn" id="alert-hist-more" hidden>Carica altre</button></div>
+    </div>
   </div>
 </dialog>
 
@@ -1971,11 +1991,21 @@ function initCalendar() {
     navLinkDayClick: (date) => { state.calendar.changeView('timeGridDay', date); },
     events: fetchEvents,
     dayHeaderContent: dayHeader,
+    // intestazioni: nelle viste a giorni la data precisa; nel mese/anno solo la colonna della domenica
+    dayHeaderClassNames: (arg) => (arg.view.type.startsWith('list') ? [] : (arg.view.type.startsWith('timeGrid') ? isFestivo(arg.date) : arg.date.getDay() === 0) ? ['festivo'] : []),
+    dayCellClassNames: (arg) => (isFestivo(arg.date) ? ['festivo'] : []),
+    dayCellDidMount: (arg) => {
+      const n = holidayName(arg.date);
+      if (!n || arg.view.type !== 'dayGridMonth') return;
+      const top = arg.el.querySelector('.fc-daygrid-day-top');
+      if (top && !top.querySelector('.fest-name')) { const sp = document.createElement('span'); sp.className = 'fest-name'; sp.textContent = n; sp.title = n; top.append(sp); }
+    },
     eventContent: eventContent,
     eventClassNames: (arg) => {
       const ep = arg.event.extendedProps;
       const c = [ep.mine || ep.involved ? 'ev-mine' : 'ev-other'];
       if (state.dimPast && arg.event.end && arg.event.end < new Date()) c.push('ev-past');
+      if (ep.row?.backdated) c.push('ev-retro');
       return c;
     },
     select: (info) => {
@@ -1998,6 +2028,34 @@ function initCalendar() {
   $('#view-select').value = view;
   renderViewsMobile();
 }
+
+// ---- FESTIVI: domeniche + festività italiane (Pasqua calcolata) + patrono di Firenze
+const FEST_CACHE = new Map();
+function easterSunday(y) {   // algoritmo di Gauss/Meeus
+  const a = y % 19, b = Math.floor(y / 100), c = y % 100, d = Math.floor(b / 4), e = b % 4, f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3);
+  const h = (19 * a + b - d - g + 15) % 30, i = Math.floor(c / 4), k = c % 4, l = (32 + 2 * e + 2 * i - h - k) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451);
+  const month = Math.floor((h + l - 7 * m + 114) / 31), day = ((h + l - 7 * m + 114) % 31) + 1;
+  return new Date(y, month - 1, day);
+}
+function holidaysOf(y) {
+  if (FEST_CACHE.has(y)) return FEST_CACHE.get(y);
+  const m = new Map();
+  const put = (d, n) => m.set(dateStr(d), n);
+  [[0, 1, 'Capodanno'], [0, 6, 'Epifania'], [3, 25, 'Liberazione'], [4, 1, 'Festa dei Lavoratori'], [5, 2, 'Festa della Repubblica'],
+    [5, 24, 'San Giovanni (Firenze)'], [7, 15, 'Ferragosto'], [10, 1, 'Ognissanti'], [11, 8, 'Immacolata'], [11, 25, 'Natale'], [11, 26, 'Santo Stefano']]
+    .forEach(([mo, d, n]) => put(new Date(y, mo, d), n));
+  const ea = easterSunday(y);
+  put(ea, 'Pasqua'); put(addDays(ea, 1), 'Pasquetta');
+  FEST_CACHE.set(y, m);
+  return m;
+}
+const holidayName = (d) => holidaysOf(d.getFullYear()).get(dateStr(d)) || null;
+const isFestivo = (d) => d.getDay() === 0 || !!holidayName(d);
+
+// ---- eventi nel passato
+const RETRO = '#8d6e63';
+const isPastEnd = (end) => !!end && new Date(end).getTime() < Date.now() - 10 * 60000;
+const PAST_Q = '⚠️ Attenzione: evento nel passato. Continuare?';
 
 function dayHeader(arg) {
   const t = arg.view.type;
@@ -2115,9 +2173,10 @@ function renderMini() {
     const d = addDays(start, i);
     const cls = [];
     if (d.getMonth() !== m.getMonth()) cls.push('other');
+    if (isFestivo(d)) cls.push('fest');
     if (sameDay(d, today)) cls.push('today');
     else if (v && v.type !== 'multiMonthYear' && v.type !== 'dayGridMonth' && v.type !== 'listMonth' && d >= v.activeStart && d < v.activeEnd) cls.push('inview');
-    html += `<button type="button" class="${cls.join(' ')}" data-d="${dateStr(d)}">${d.getDate()}</button>`;
+    html += `<button type="button" class="${cls.join(' ')}" data-d="${dateStr(d)}"${holidayName(d) ? ` title="${esc(holidayName(d))}"` : ''}>${d.getDate()}</button>`;
   }
   box.innerHTML = html + '</div>';
   $$('[data-mm]', box).forEach((b) => b.addEventListener('click', () => {
@@ -2202,14 +2261,15 @@ async function fetchEvents(info, success, failure) {
     if (!mine && !involved && (!team.has(ev.owner_id) || state.hidden.has(ev.owner_id))) continue;
     const ownerColor = state.profiles.get(ev.owner_id)?.color || '#616161';
     // le assenze hanno il colore del loro tipo per tutti (si notano subito)
-    const color = KINDS[ev.kind] ? (mine && ev.color ? ev.color : KINDS[ev.kind].color) : mine ? (ev.color || ownerColor) : ownerColor;
+    let color = KINDS[ev.kind] ? (mine && ev.color ? ev.color : KINDS[ev.kind].color) : mine ? (ev.color || ownerColor) : ownerColor;
+    if (ev.backdated) color = RETRO;   // retrodatato: inserito quando era già passato
     const strong = mine || involved;
     const bg = DARK ? mix(color, '#14151a', strong ? .55 : .72) : mix(color, '#ffffff', strong ? .80 : .90);
     const fg = DARK ? mix(color, '#ffffff', .55) : mix(color, '#000000', strong ? .50 : .40);
     for (const o of occurrences(ev, info.start, info.end)) {
       out.push({
         id: o.key ? `${ev.id}::${o.key}` : ev.id,
-        title: evTitle(ev),
+        title: (ev.backdated ? '⏪ ' : '') + evTitle(ev),
         start: o.start, end: o.end, allDay: ev.all_day,
         backgroundColor: bg, borderColor: color, textColor: fg,
         editable: mine && !ev.repeat_freq,
@@ -2223,6 +2283,7 @@ async function fetchEvents(info, success, failure) {
 async function moveEvent(info) {
   const ev = info.event;
   const end = ev.end ?? (ev.allDay ? addDays(ev.start, 1) : addMin(ev.start, 60));
+  if (isPastEnd(end) && !confirm(PAST_Q)) { info.revert(); return; }
   const { error } = await sb.from('events').update({ start_at: ev.start.toISOString(), end_at: end.toISOString(), all_day: ev.allDay }).eq('id', ev.extendedProps.row.id);
   if (error) { info.revert(); toast(errText(error), true); }
   else toast('Impegno spostato');
@@ -2286,6 +2347,7 @@ $('#quick-form').addEventListener('submit', async (e) => {
   if (!q) return;
   const title = e.target.title.value.trim();
   if (!title) return;
+  if (isPastEnd(q.end) && !confirm(PAST_Q)) return;
   const { error } = await sb.from('events').insert(withKind({
     title, start_at: q.start.toISOString(), end_at: q.end.toISOString(), all_day: q.allDay,
   }));
@@ -2333,6 +2395,7 @@ function openDetail(fcEvent, el) {
     ${(row.participants || []).length ? `<div class="pop-row">${ic('users')}<div>Insieme a: ${esc(participantNames(row, true))}</div></div>` : ''}
     ${row.client_id && clientById(row.client_id) ? `<div class="pop-row">${ic('briefcase')}<div><a href="#" data-a="client" class="ev-client">${esc(clientName(row.client_id))}</a>${brandBadges(row.client_id) ? `<div>${brandBadges(row.client_id)}</div>` : ''}${checkLabel(nextCheck(row.client_id))}</div></div>` : ''}
     ${row.is_private ? `<div class="pop-row">${ic('lock')}<div>Privato</div></div>` : ''}
+    ${row.backdated ? `<div class="pop-row"><span style="width:20px;text-align:center">⏪</span><div class="small" style="color:#8d6e63">Retrodatato: inserito il ${new Date(row.created_at).toLocaleString('it-IT', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })}, quando era già passato</div></div>` : ''}
     <div class="pop-row" style="justify-content:flex-end"><button class="btn small" data-a="mand">📝 Fai mandatino</button></div>`;
   pop.querySelector('[data-a=close]').onclick = closePopovers;
   pop.querySelector('[data-a=mand]').onclick = () => { closePopovers(); openMandatino({ event: { ...row, occStart: start, occEnd: end, occAllDay: fcEvent.allDay } }); };
@@ -2525,6 +2588,9 @@ form.addEventListener('submit', async (e) => {
   };
   if (evKind || state.editing?.kind) payload.kind = evKind;
   if (!freq) payload.repeat_except = [];
+  // nel passato? (nuovo, oppure date cambiate e finisce nel passato)
+  const datesChanged = !state.editing || new Date(state.editing.start_at).getTime() !== start.getTime() || new Date(state.editing.end_at).getTime() !== end.getTime();
+  if (!freq && datesChanged && isPastEnd(end) && !confirm(PAST_Q)) return;
   $('#event-save').disabled = true;
   const { error } = state.editing
     ? await sb.from('events').update(payload).eq('id', state.editing.id)
@@ -2933,6 +2999,10 @@ async function createItems(date, items) {
     }
     return { title: it.title, start_at: d0.toISOString(), end_at: addDays(d0, 1).toISOString(), all_day: true, participants: it.participants || [], client_id: it.client_id || null };
   });
+  if (rows.some((r) => isPastEnd(r.end_at))) {
+    const ok = await askChoice(PAST_Q, [{ label: 'Sì, continua', value: true }], false);
+    if (!ok) return;
+  }
   const { data, error } = await sb.from('events').insert(rows.map(withKind)).select('id');
   if (error) { addMsg('bot', 'Non sono riuscito a salvare: ' + errText(error)); return; }
   const lines = rows.map((r) => `• ${r.all_day ? '' : timeStr(new Date(r.start_at)) + ' '}${r.title}${r.participants.length ? ' ' + peopleText(r) : ''}${r.client_id ? ' · ' + clientName(r.client_id) : ''}`).join('\n');
@@ -3001,10 +3071,11 @@ function qRender() {
     const d = addDays(start, i);
     const cls = [];
     if (d.getMonth() !== m.getMonth()) cls.push('other');
+    if (isFestivo(d)) cls.push('fest');
     if (sameDay(d, today)) cls.push('today');
     if (sameDay(d, q.selected)) cls.push('sel');
     if (q.days.has(dateStr(d))) cls.push('has');
-    html += `<button type="button" class="${cls.join(' ')}" data-d="${dateStr(d)}">${d.getDate()}</button>`;
+    html += `<button type="button" class="${cls.join(' ')}" data-d="${dateStr(d)}"${holidayName(d) ? ` title="${esc(holidayName(d))}"` : ''}>${d.getDate()}</button>`;
   }
   box.innerHTML = html + '</div>';
   $$('[data-mm]', box).forEach((b) => b.addEventListener('click', () => {
@@ -5027,6 +5098,7 @@ async function loadAlerts() {
   }
   renderAlertButtons();
   if ($('#alert-dialog').open) renderAlertList();
+  if ($('#alert-dialog').open && !$('#alert-hist').hidden && !hist.busy) loadAlertHistory(true);
   checkNewAlerts();
 }
 
@@ -5069,7 +5141,7 @@ function alertItem(a) {
       ${rep ? `<button class="btn small" data-a="pdf">📄 Mandatino ${esc(rep.number || '')}</button>`
         : a.resolved_at ? '<button class="btn small" data-a="mand">📝 Fai mandatino</button>' : ''}
       ${a.resolved_at ? '' : '<button class="btn small" data-a="ok">✓ Risolto</button>'}
-      ${mine || admin ? '<button class="btn small danger" data-a="del">Elimina</button>' : ''}</div>`;
+      ${admin ? '<button class="btn small danger" data-a="del">Elimina</button>' : ''}</div>`;
   if (a.images?.length) fillPhotos(el.querySelector('[data-photos]'), a.images);
   el.querySelector('[data-a=ok]')?.addEventListener('click', () => openResolve(a));
   el.querySelector('[data-a=edit]')?.addEventListener('click', () => startEditAlert(a));
@@ -5083,6 +5155,71 @@ function alertItem(a) {
     loadAlerts();
   });
   return el;
+}
+
+// ---- STORICO: tutte le allerte di sempre, con foto, nota e mandatino (a pagine da 40)
+const hist = { f: 'tutte', q: '', list: [], end: false, busy: false, seq: 0 };
+async function loadAlertHistory(reset) {
+  if (reset) { hist.list = []; hist.end = false; }
+  if (hist.end) return;
+  const my = ++hist.seq;
+  hist.busy = true;
+  let qb = sb.from('alerts').select('*').order('created_at', { ascending: false }).range(hist.list.length, hist.list.length + 39);
+  if (hist.f === 'risolte') qb = qb.not('resolved_at', 'is', null);
+  if (hist.f === 'aperte') qb = qb.is('resolved_at', null);
+  if (hist.f === 'foto') qb = qb.not('images', 'is', null);
+  const term = hist.q.trim().replace(/[,()*%]/g, ' ').trim();
+  if (term) qb = qb.or(`message.ilike.*${term}*,resolve_note.ilike.*${term}*`);
+  let { data, error } = await qb;
+  if (error && term && /resolve_note/.test(error.message || '')) {   // manca la patch 017: cerco solo nel testo
+    let q2 = sb.from('alerts').select('*').order('created_at', { ascending: false }).range(hist.list.length, hist.list.length + 39).ilike('message', `%${term}%`);
+    ({ data, error } = await q2);
+  }
+  if (my !== hist.seq) return;   // nel frattempo è cambiata la ricerca
+  hist.busy = false;
+  if (error) { $('#alert-hist-list').innerHTML = `<p class="msg err">${esc(errText(error))}</p>`; return; }
+  hist.end = data.length < 40;
+  hist.list.push(...data);
+  // mandatini collegati
+  const ids = data.map((a) => a.id);
+  if (ids.length) {
+    const r = await sb.from('reports').select('id,alert_id,number,pdf_path').eq('kind', 'mandatino').in('alert_id', ids);
+    state.alertReports = state.alertReports || new Map();
+    (r.data || []).forEach((x) => state.alertReports.set(x.alert_id, x));
+  }
+  drawAlertHistory();
+}
+function drawAlertHistory() {
+  const box = $('#alert-hist-list');
+  box.innerHTML = hist.list.length ? '' : '<p class="muted small">Nessuna allerta trovata.</p>';
+  let lastMonth = '';
+  for (const a of hist.list) {
+    const m = new Date(a.created_at).toLocaleDateString('it-IT', { month: 'long', year: 'numeric' });
+    if (m !== lastMonth) { lastMonth = m; const h = document.createElement('div'); h.className = 'small muted'; h.style.cssText = 'margin:.6rem 0 .1rem;font-weight:600;text-transform:capitalize'; h.textContent = m; box.append(h); }
+    const el = alertItem(a);
+    const d = document.createElement('div'); d.className = 'small muted'; d.style.marginTop = '.2rem';
+    d.textContent = '📅 ' + new Date(a.created_at).toLocaleString('it-IT', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+      + (a.resolved_at ? ' · risolta il ' + new Date(a.resolved_at).toLocaleDateString('it-IT') : ' · ancora aperta');
+    el.append(d);
+    box.append(el);
+  }
+  $('#alert-hist-more').hidden = hist.end;
+}
+$('#alert-hist-btn').addEventListener('click', () => {
+  $('#alert-hist').hidden = false; $('#alert-hist-btn').hidden = true;
+  loadAlertHistory(true);
+  $('#alert-hist').scrollIntoView({ behavior: 'smooth', block: 'start' });
+});
+$('#alert-hist-close').addEventListener('click', () => { $('#alert-hist').hidden = true; $('#alert-hist-btn').hidden = false; });
+$('#alert-hist-more').addEventListener('click', () => loadAlertHistory(false));
+$$('#alert-hist-tabs button').forEach((b) => b.addEventListener('click', () => {
+  hist.f = b.dataset.f;
+  $$('#alert-hist-tabs button').forEach((x) => x.classList.toggle('active', x === b));
+  loadAlertHistory(true);
+}));
+{
+  let t = 0;
+  $('#alert-hist-q').addEventListener('input', (e) => { hist.q = e.target.value; clearTimeout(t); t = setTimeout(() => loadAlertHistory(true), 300); });
 }
 
 function renderAlertList() {
