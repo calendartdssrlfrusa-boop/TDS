@@ -302,6 +302,15 @@ input.chip { padding: .2rem .5rem; }
 
 .quick { position: relative; }
 .quick #board { top: 49px; padding: 1rem .9rem 2rem; z-index: 6; }
+.quick #mand-view { top: 49px; padding: .8rem .7rem 2rem; z-index: 7; }
+.quick #mand-view .mv-head h2 { font-size: 1.05rem; }
+.quick #mand-view .mv-row { grid-template-columns: auto 1fr; }
+.quick #mand-view .mv-row .mv-act { grid-column: 1 / -1; justify-content: flex-start; }
+#q-mand { position: relative; }
+#q-mand .badge-n { position: absolute; top: -2px; right: -4px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: #1a73e8; color: #fff; font-size: .62rem; font-weight: 700; display: grid; place-items: center; }
+#q-mand .badge-n[hidden] { display: none; }
+.mv-group { margin: 1rem 0 .4rem; display: flex; align-items: center; gap: .5rem; font-weight: 700; }
+.mv-group .muted { font-weight: 400; font-size: .82rem; }
 .quick .board-grid { grid-template-columns: 1fr; gap: 1.4rem; }
 .board-nav { display: flex; align-items: center; gap: .2rem; margin-left: auto; }
 #today-dialog { width: min(380px, calc(100% - 1.5rem)); height: fit-content; }
@@ -916,6 +925,7 @@ dialog::backdrop { background: rgba(15, 17, 40, .35); backdrop-filter: blur(4px)
     <img id="logo-quick" alt=""> <b>Promemoria rapido</b> <span class="spacer"></span>
     <button class="icon-btn sm" id="q-full" title="Nuovo impegno (scheda completa)" data-ico="plus"></button>
     <button class="alert-btn none" data-alert-btn title="Allerte" aria-label="Allerte"><span data-ico="siren"></span></button>
+ <button class="icon-btn sm" id="q-mand" title="Mandatini e rapportini" data-ico="clipboard"><span class="badge-n" id="q-mand-n" hidden></span></button>
     <button class="icon-btn sm" id="q-board" title="Bacheca operatori" data-ico="board"></button>
     <button class="icon-btn sm" id="q-open" title="Apri il calendario completo" data-ico="external"></button>
     <button class="icon-btn sm" id="q-logout" title="Disconnetti / cambia utente" data-ico="logout"></button>
@@ -2646,6 +2656,8 @@ async function startQuick(user) {
   checkTodayEmpty();
   loadAlerts();
   loadClients();
+  loadMandatini();
+  setInterval(() => { if (!document.hidden) loadMandatini(); }, 3 * 60000);
 }
 
 // ---- bacheca dentro il pannello
@@ -2657,7 +2669,19 @@ function setQuickBoard(on) {
   $('#q-board').classList.toggle('active', state.board);
   if (state.board) { state.boardDate = new Date(); renderBoard(); }
 }
-$('#q-board').addEventListener('click', () => setQuickBoard(!state.board));
+$('#q-board').addEventListener('click', () => { if (state.mandView) setQuickMand(false); setQuickBoard(!state.board); });
+
+// ---- mandatini dentro il pannello (programma Windows)
+function setQuickMand(on) {
+  if (on && state.board) setQuickBoard(false);
+  const v = $('#mand-view');
+  if (v.parentElement !== $('#quick-view')) $('#quick-view').append(v);
+  state.mandView = !!on;
+  v.hidden = !on;
+  $('#q-mand').classList.toggle('active', !!on);
+  if (on) loadMandatini();
+}
+$('#q-mand').addEventListener('click', () => setQuickMand(!state.mandView));
 
 // ---- domanda del mattino: "Nessun impegno per oggi?"
 const ASK_WEEKDAYS = [1, 2, 3, 4, 5];   // lun-ven (0 = domenica, 6 = sabato)
@@ -5754,7 +5778,7 @@ async function openReportPdf(r) {
 //  SCHEDA MANDATINI / RAPPORTINI: elenco + stato (nuovo · accettato · fatturato) — SQL 019
 // =====================================================================
 const ST_LABEL = { nuovo: '🆕 Nuovo', accettato: '👁 Accettato', fatturato: '💶 Fatturato' };
-const mv = { list: [], tab: 'nuovo', q: '', loaded: false, has019: true };
+const mv = { list: [], tab: 'nuovo', q: '', loaded: false, has019: true, group: (() => { try { return localStorage.getItem('rc.mvgroup') !== '0'; } catch { return true; } })() };
 function setMandView(on) {
   if (on) { if (state.board) setBoard(false); if (state.clientsView) setClientsView(false); if (state.reservedView) setReservedView(false); }
   state.mandView = !!on;
@@ -5777,8 +5801,7 @@ async function loadMandatini() {
 const mvStatus = (r) => r.status || 'nuovo';
 function updateMandBadge() {
   const n = mv.list.filter((r) => mvStatus(r) === 'nuovo').length;
-  $('#mand-n').hidden = !n;
-  $('#mand-n').textContent = n > 99 ? '99+' : n;
+  for (const id of ['#mand-n', '#q-mand-n']) { $(id).hidden = !n; $(id).textContent = n > 99 ? '99+' : n; }
 }
 function drawMandView() {
   const box = $('#mand-view');
@@ -5790,7 +5813,9 @@ function drawMandView() {
   ].some((x) => (x || '').toLowerCase().includes(q)));
   box.innerHTML = `<div class="mv-head"><h2>📋 Mandatini e rapportini</h2>
       <input id="mv-q" placeholder="Cerca: cliente, numero, tecnico, fattura…" value="${esc(mv.q)}" autocomplete="off">
-      <button class="btn" id="mv-new">📝 Nuovo mandatino</button></div>
+      <button type="button" class="btn small${mv.group ? ' primary' : ''}" id="mv-group" title="Raggruppa per tecnico">👤 Per tecnico</button>
+      <button class="btn" id="mv-new">📝 Nuovo mandatino</button>
+      ${$('#mand-view').parentElement === $('#quick-view') ? '<button class="icon-btn sm" id="mv-close" title="Chiudi" data-ico="x"></button>' : ''}</div>
     <div class="mv-tabs" style="margin-bottom:.8rem">${[['nuovo', '🆕 Da vedere'], ['accettato', '👁 Accettati'], ['fatturato', '💶 Fatturati'], ['tutti', 'Tutti']]
       .map(([k, l]) => `<button type="button" data-t="${k}" class="${mv.tab === k ? 'active' : ''}">${l} · ${count(k)}</button>`).join('')}</div>
     ${mv.error ? `<p class="msg err">${esc(mv.error)}</p>` : ''}
@@ -5800,9 +5825,27 @@ function drawMandView() {
   const qi = $('#mv-q');
   qi.addEventListener('input', () => { mv.q = qi.value; const pos = qi.selectionStart; drawMandView(); const n = $('#mv-q'); n.focus(); n.setSelectionRange(pos, pos); });
   $('#mv-new').addEventListener('click', () => openMandatino({}));
+  $('#mv-group').addEventListener('click', () => { mv.group = !mv.group; try { localStorage.setItem('rc.mvgroup', mv.group ? '1' : '0'); } catch {} drawMandView(); });
+  $('#mv-close')?.addEventListener('click', () => setQuickMand(false));
+  paintIcons(box);
   const list = $('#mv-list');
   if (!rows.length) list.innerHTML = `<p class="muted">${mv.list.length ? 'Nessuno qui.' : 'Nessun mandatino ancora: si fanno da un\'allerta risolta, da un impegno o dalla scheda cliente.'}</p>`;
-  for (const r of rows) {
+  // raggruppati per tecnico (chi ha fatto il mandatino), poi per data
+  const order = [];
+  if (mv.group) {
+    const by = new Map();
+    for (const r of rows) { const k = r.author || ''; if (!by.has(k)) by.set(k, []); by.get(k).push(r); }
+    const name = (k) => state.profiles.get(k)?.display_name || 'Senza tecnico';
+    [...by.keys()].sort((a, b) => name(a).localeCompare(name(b), 'it')).forEach((k) => {
+      const g = by.get(k);
+      const brand = state.profiles.get(k)?.brand_code;
+      const nNew = g.filter((r) => mvStatus(r) === 'nuovo').length;
+      order.push({ head: `👤 ${esc(name(k))}${brand ? ` <span class="muted">(${esc(brand)})</span>` : ''} <span class="muted">· ${g.length}${nNew && mv.tab !== 'nuovo' ? ` · ${nNew} da vedere` : ''}</span>` });
+      g.forEach((r) => order.push(r));
+    });
+  } else rows.forEach((r) => order.push(r));
+  for (const r of order) {
+    if (r.head) { const h = document.createElement('div'); h.className = 'mv-group'; h.innerHTML = r.head; list.append(h); continue; }
     const st = mvStatus(r);
     const who = state.profiles.get(r.author);
     const cl = clientName(r.client_id) || r.data?.['c.name'] || 'Cliente non indicato';
