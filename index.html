@@ -5549,7 +5549,9 @@ function openMandatino({ alert = null, client = null, event = null } = {}) {
   $('#mand-sub').textContent = alert ? '· dall\'allerta' : event ? '· dall\'impegno' : '';
   $('#mand-save').disabled = false;
   $('#mand-dialog').showModal();
+  deskWide();
   requestAnimationFrame(drawMandPaper);
+  setTimeout(drawMandPaper, 350);   // dopo che il programma Windows ha allargato la finestra
 }
 $('#mand-x').addEventListener('click', () => $('#mand-dialog').close());
 $('#mand-cancel').addEventListener('click', () => $('#mand-dialog').close());
@@ -5920,6 +5922,7 @@ async function openMandView(r) {
   $('#mv-open').href = u.signedUrl;
   drawMandDialog();
   $('#mv-dialog').showModal();
+  deskWide();
 }
 function drawMandDialog() {
   const r = mvOpen, st = mvStatus(r);
@@ -5933,7 +5936,17 @@ $('#mv-del').addEventListener('click', () => deleteReport(mvOpen));
 $('#mv-acc').addEventListener('click', () => setReportStatus(mvOpen, 'accettato'));
 $('#mv-fat').addEventListener('click', () => setReportStatus(mvOpen, 'fatturato'));
 $('#mv-x').addEventListener('click', () => $('#mv-dialog').close());
-$('#mv-dialog').addEventListener('close', () => { $('#mv-frame').src = 'about:blank'; });
+$('#mv-dialog').addEventListener('close', () => { $('#mv-frame').src = 'about:blank'; deskWide(); });
+$('#mand-dialog').addEventListener('close', () => deskWide());
+/** programma Windows (pannello stretto): finestra larga finché c'è un mandatino aperto */
+let deskWideOn = false;
+function deskWide() {
+  if (!DESKTOP) return;
+  const on = $('#mand-dialog').open || $('#mv-dialog').open;
+  if (on === deskWideOn) return;
+  deskWideOn = on;
+  DESKTOP.postMessage(JSON.stringify({ type: 'wide', on }));
+}
 
 async function sendAlert(message, recipients = null, photos = []) {
   const row = { message: message.trim() || (photos.length ? '📷 Foto' : '') };
