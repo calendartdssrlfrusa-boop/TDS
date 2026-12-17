@@ -1200,6 +1200,16 @@ html.desk #mv-dialog { width: calc(100% - .5rem); height: calc(100dvh - .5rem); 
 </dialog>
 
 <!-- mandatino: rapporto di intervento tecnico -->
+<dialog id="mp-dialog" style="width:min(560px,calc(100% - .8rem));padding:1rem">
+  <h3 style="margin:0 0 .4rem">📋 Dati dal web</h3>
+  <p class="small muted" id="mp-msg"></p>
+  <textarea id="mp-text" rows="6" style="width:100%" placeholder="Incolla qui il testo della pagina dei risultati (Ctrl+V)"></textarea>
+  <div class="row" style="justify-content:flex-end;gap:.4rem;margin-top:.5rem;flex-wrap:wrap">
+    <button type="button" class="btn" id="mp-x">Chiudi</button>
+    <button type="button" class="btn" id="mp-clip">📋 Incolla dagli appunti</button>
+    <button type="button" class="btn primary" id="mp-go">Compila</button>
+  </div>
+</dialog>
 <dialog id="ser-dialog">
   <h3 style="margin:0 0 .5rem">🔢 Matricola della cassa</h3>
   <div class="row" style="gap:.4rem">
@@ -1390,7 +1400,7 @@ const QUICK = /^#rapido/i.test(location.hash);
 const DESKTOP = window.chrome?.webview || null;   // presente solo dentro il programma PC
 if (DESKTOP) document.documentElement.classList.add('desk');
 const desk = { ver: null, exportOn: false, busy: false, again: false };   // programma Windows (vedi «copia automatica dei mandatini»)
-const SITE_VERSION = '2026-12-17 · ricerca P.IVA anche in Clienti';   // si vede nel menu e nel pannello: serve a capire se la pagina è aggiornata
+const SITE_VERSION = '2026-12-17 · ricerca web P.IVA da PC';   // si vede nel menu e nel pannello: serve a capire se la pagina è aggiornata
 const ANDROID = window.RenkoApp?.notify ? window.RenkoApp : null;   // presente solo dentro l'app Android
 const BASE_URL = location.origin + location.pathname;
 if (QUICK) document.title = 'Renko · Rapido';
@@ -4809,6 +4819,13 @@ $('#cl-google').addEventListener('click', () => {
   const v = f.vat.value.trim();
   const q = v ? `p.iva ${v}` : f.name.value.trim();
   if (!q) { $('#vat-msg').textContent = 'Scrivi la partita IVA o il nome.'; $('#vat-msg').className = 'small err'; return; }
+  const vat = v.replace(/\D/g, '').length === 11 ? v.replace(/\D/g, '') : '';
+  if (deskWebSearch(q, (text) => { $('#paste-box').hidden = false; applyPasted(parseWebPage(text, vat)); })) {
+    $('#paste-box').hidden = false;
+    $('#paste-msg').textContent = '⏳ Si è aperta la ricerca: leggo la pagina da solo. Puoi aprire un risultato e premere «Leggi questa pagina».';
+    $('#paste-msg').className = 'small muted';
+    return;
+  }
   window.open('https://www.google.com/search?q=' + encodeURIComponent(q), '_blank', 'noopener');
   $('#paste-box').hidden = false;
   $('#paste-msg').textContent = 'Copia il risultato che ti interessa (seleziona il testo e Ctrl+C), poi premi «Incolla dati».';
@@ -4821,13 +4838,38 @@ $('#cl-paste').addEventListener('click', async () => {
   if (t && t.trim()) { $('#paste-text').value = t; applyPasted(); }
   else { $('#paste-text').focus(); $('#paste-msg').textContent = 'Incolla qui il testo (Ctrl+V).'; }
 });
-$('#paste-text').addEventListener('paste', () => setTimeout(applyPasted, 0));
-$('#paste-go').addEventListener('click', applyPasted);
+$('#paste-text').addEventListener('paste', () => setTimeout(() => applyPasted(), 0));
+$('#paste-go').addEventListener('click', () => applyPasted());
+
+// testo intero di una pagina (risultati di Google letti dal programma Windows): guardo vicino alla P.IVA,
+// e come ragione sociale preferisco «Ragione sociale: …» o quella scritta in MAIUSCOLO (come nei registri)
+const WP_FORMS = "(?:S\\.?\\s?R\\.?\\s?L\\.?(?:\\s?S\\.?)?|S\\.?\\s?N\\.?\\s?C\\.?|S\\.?\\s?A\\.?\\s?S\\.?|S\\.?\\s?P\\.?\\s?A\\.?|SOCIET[AÀ]'?\\s+COOPERATIVA|SOC\\.?\\s*COOP\\.?|S\\.?\\s?C\\.?\\s?A\\.?\\s?R\\.?\\s?L\\.?|DITTA INDIVIDUALE)";
+function parseWebPage(text, vat = '') {
+  text = String(text || '');
+  const i = vat ? text.indexOf(vat) : -1;
+  const win = i >= 0 ? text.slice(Math.max(0, i - 500), i + 700) : text.slice(0, 3000);
+  const center = i >= 0 ? Math.min(i, 500) : 0;
+  const d = parseCompanyText(win);
+  const rag = win.match(new RegExp(`Rag(?:ione)?\\.?\\s*Sociale\\s*[:\\-]?\\s*([^\\n·|]{3,80}?\\s${WP_FORMS})(?![A-Za-z])`, 'i'));
+  let name = rag ? rag[1] : '', best = null;
+  if (!name) for (const m of win.matchAll(new RegExp(`([A-Za-z0-9À-ÿ&'.\\- ]{2,60}?\\s${WP_FORMS})(?![A-Za-z])`, 'gi'))) {
+    const c = m[1].replace(/.*(?:\s[-–|:]\s|:\s)/, '').replace(/^[\s,-]+|[\s,-]+$/g, '');
+    if (c.length < 4) continue;
+    const L = c.replace(/[^A-Za-zÀ-ÿ]/g, '');
+    const up = L.length && [...L].filter((ch) => ch === ch.toUpperCase()).length > L.length * 0.8;
+    const sc = Math.abs(m.index - center) / 10 - (up ? 100 : 0);
+    if (!best || sc < best[0]) best = [sc, c];
+  }
+  if (!name && best) name = best[1];
+  if (name) d.name = name.trim();
+  if (vat) d.vat = vat;
+  return d;
+}
 
 const PASTE_LABELS = { name: 'ragione sociale', vat: 'P.IVA', tax_code: 'codice fiscale', address: 'indirizzo', zip: 'CAP', city: 'città', province: 'provincia', pec: 'PEC', email: 'email', sdi: 'SDI', phone: 'telefono' };
-function applyPasted() {
+function applyPasted(dGiven = null) {
   const f = $('#client-form');
-  const d = parseCompanyText($('#paste-text').value);
+  const d = dGiven || parseCompanyText($('#paste-text').value);
   const msg = $('#paste-msg');
   if (!Object.keys(d).length) { msg.textContent = 'Non ho riconosciuto dati in questo testo.'; msg.className = 'small err'; return; }
   const cur = f.vat.value.replace(/\D/g, '');
@@ -5565,6 +5607,45 @@ function mandPickWork(row, v) {
 // ---- P.IVA scritta nel mandatino → cliente in elenco, altrimenti ricerca online (VIES, poi registro imprese se configurato)
 let mandVatT = null, mandVatLast = '';
 function mandVatMsg(html, cls = 'muted') { const m = $('#mand-vat-msg'); m.hidden = !html; m.className = 'small ' + cls; m.innerHTML = html || ''; }
+/** dati trovati sul web → campi vuoti del mandatino */
+function mandApplyWeb(d) {
+  const m = mand.data, set = (k, val) => { if (val && !String(m[k] || '').trim()) { m[k] = val; return 1; } return 0; };
+  let n = set('c.name', d.name);
+  const a = String(d.address || '').match(/^(.*?)[,\s]+(\d+[a-zA-Z]?(?:\/\w+)?)\s*$/);
+  n += set('c.street', a ? a[1] : d.address) + set('c.civic', a ? a[2] : '');
+  n += set('c.city', [d.city, d.province ? `(${d.province})` : ''].filter(Boolean).join(' ')) + set('c.zip', d.zip);
+  n += set('c.email', d.pec || d.email) + set('c.sdi', d.sdi) + set('c.cf', d.tax_code) + set('c.phone', d.phone);
+  if (m['c.name']) $('#mand-client').value = m['c.name'];
+  drawMandPaper();
+  mandVatMsg(n ? '✓ Dati presi dal web: controllali' : 'Nella pagina non ho trovato dati nuovi: apri un risultato e premi «Leggi questa pagina»', n ? 'ok' : 'muted');
+  return n;
+}
+$('#mand-vat-msg').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-mweb]');
+  if (!b) return;
+  const v = b.dataset.mweb;
+  if (deskWebSearch('p.iva ' + v, (text) => mandApplyWeb(parseWebPage(text, v)))) {
+    mandVatMsg('⏳ Si è aperta la ricerca: leggo la pagina da solo…'); return;
+  }
+  // browser normale: non può leggere Google → si copia e incolla
+  window.open('https://www.google.com/search?q=' + encodeURIComponent('p.iva ' + v), '_blank', 'noopener');
+  $('#mp-text').value = ''; $('#mp-msg').textContent = 'Nella pagina di Google premi Ctrl+A e Ctrl+C, poi torna qui e premi Ctrl+V nel riquadro.';
+  $('#mp-dialog').dataset.vat = v;
+  $('#mp-dialog').showModal(); $('#mp-text').focus();
+});
+function mandPasteGo() {
+  const d = parseWebPage($('#mp-text').value, $('#mp-dialog').dataset.vat || '');
+  if (!Object.keys(d).filter((k) => k !== 'vat').length) { $('#mp-msg').textContent = 'Non ho riconosciuto dati in questo testo.'; return; }
+  mandApplyWeb(d); $('#mp-dialog').close();
+}
+$('#mp-text').addEventListener('paste', () => setTimeout(mandPasteGo, 0));
+$('#mp-go').addEventListener('click', mandPasteGo);
+$('#mp-clip').addEventListener('click', async () => {
+  try { const t = await navigator.clipboard.readText(); if (t.trim()) { $('#mp-text').value = t; mandPasteGo(); return; } } catch { /* permesso negato */ }
+  $('#mp-msg').textContent = 'Incolla tu nel riquadro (Ctrl+V).'; $('#mp-text').focus();
+});
+$('#mp-x').addEventListener('click', () => $('#mp-dialog').close());
+
 function mandVatInput(raw) { clearTimeout(mandVatT); mandVatT = setTimeout(() => mandVatLookup(raw), 700); }
 async function mandVatLookup(raw) {
   const v = String(raw || '').toUpperCase().replace(/[\s.\-]/g, '').replace(/^IT/, '');
@@ -5572,7 +5653,7 @@ async function mandVatLookup(raw) {
   if (v === mandVatLast) return;
   if (!pivaOk(v)) { mandVatMsg('⚠️ P.IVA non corretta (cifra di controllo sbagliata)', 'err'); return; }
   mandVatLast = v;
-  const web = `<a href="https://www.google.com/search?q=${encodeURIComponent('p.iva ' + v)}" target="_blank" rel="noopener">🔍 Cerca sul web</a>`;
+  const web = `<button type="button" class="btn small" data-mweb="${v}">🔍 Cerca sul web e compila</button>`;
   const known = state.clients.find((c) => String(c.vat || '').toUpperCase().replace(/[\s.]/g, '').replace(/^IT/, '') === v);
   if (known) {
     mandFillClient(known); $('#mand-client').value = known.name; drawMandPaper();
@@ -6450,8 +6531,17 @@ if (DESKTOP) {
       if (desk.exportOn && !was && state.user) loadMandatini();
     } else if (m?.type === 'export-need') deskExportDo(m.ids || []);
     else if (m?.type === 'export-sync' && state.user) loadMandatini();
+    else if (m?.type === 'websearch-text' && deskWeb && deskWeb.id === m.id) deskWeb.onText(m.text || '');
   });
   DESKTOP.postMessage(JSON.stringify({ type: 'hello' }));
+}
+// ricerca sul web letta dal programma Windows (finestra con Google; il testo della pagina torna qui)
+let deskWeb = null;
+function deskWebSearch(query, onText) {
+  if (!DESKTOP || !desk.ver || desk.ver < '1.3.0') return false;
+  deskWeb = { id: Math.random().toString(36).slice(2), onText };
+  DESKTOP.postMessage(JSON.stringify({ type: 'websearch', id: deskWeb.id, query }));
+  return true;
 }
 const deskKey = (r) => r.pdf_path || '';
 function deskExportSync() {
