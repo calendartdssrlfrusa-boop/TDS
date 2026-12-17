@@ -720,6 +720,7 @@ dialog::backdrop { background: rgba(15, 17, 40, .35); backdrop-filter: blur(4px)
 @media (prefers-color-scheme: dark) { .st.nuovo { background: #1c2c4a; color: #9cc0ff; } .st.accettato { background: #3a2a10; color: #ffcf8a; } .st.fatturato { background: #133222; color: #8fdca8; } }
 @media (max-width: 720px) { .mv-row { grid-template-columns: auto 1fr; } .mv-row .mv-act { grid-column: 1 / -1; justify-content: flex-start; } }
 #mv-dialog { width: min(1000px, calc(100% - .8rem)); height: calc(100dvh - 1.5rem); max-height: none; padding: .8rem; }
+html.desk #mv-dialog { width: calc(100% - .5rem); height: calc(100dvh - .5rem); padding: .5rem; }
 #mv-dialog[open] { display: flex; flex-direction: column; gap: .5rem; }
 #mv-frame { flex: 1; width: 100%; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
 #reserved-view { position: absolute; inset: 0; overflow: auto; background: var(--bg); z-index: 4; padding: 1.25rem 1.5rem 2rem; }
@@ -1365,7 +1366,9 @@ const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {
 // modalità: pagina normale, oppure pannello rapido (#rapido) aperto dal programma PC
 const QUICK = /^#rapido/i.test(location.hash);
 const DESKTOP = window.chrome?.webview || null;   // presente solo dentro il programma PC
-const SITE_VERSION = '2026-12-17 · riemissione mandatini';   // si vede nel menu e nel pannello: serve a capire se la pagina è aggiornata
+if (DESKTOP) document.documentElement.classList.add('desk');
+const desk = { ver: null, exportOn: false, busy: false, again: false };   // programma Windows (vedi «copia automatica dei mandatini»)
+const SITE_VERSION = '2026-12-17 · mandatini in cartella PC';   // si vede nel menu e nel pannello: serve a capire se la pagina è aggiornata
 const ANDROID = window.RenkoApp?.notify ? window.RenkoApp : null;   // presente solo dentro l'app Android
 const BASE_URL = location.origin + location.pathname;
 if (QUICK) document.title = 'Renko · Rapido';
@@ -1638,7 +1641,7 @@ async function startApp(user) {
   loadAlerts();
   loadClients();
   loadMandatini();
-  setInterval(() => { if (!document.hidden) loadMandatini(); }, 3 * 60000);   // numerino «da vedere»
+  setInterval(() => { if (!document.hidden || desk.exportOn) loadMandatini(); }, 3 * 60000);   // numerino «da vedere»
 }
 
 // apertura da link esterno: #nuovo oppure #nuovo=2026-11-26
@@ -2670,7 +2673,7 @@ async function startQuick(user) {
   loadAlerts();
   loadClients();
   loadMandatini();
-  setInterval(() => { if (!document.hidden) loadMandatini(); }, 3 * 60000);
+  setInterval(() => { if (!document.hidden || desk.exportOn) loadMandatini(); }, 3 * 60000);
 }
 
 // ---- bacheca dentro il pannello
@@ -5993,6 +5996,7 @@ async function loadMandatini() {
   else { mv.list = data; mv.error = null; mv.has019 = !data.length || 'status' in data[0]; }
   mv.loaded = true;
   updateMandBadge();
+  deskExportSync();
   if (state.mandView) drawMandView();
 }
 const mvStatus = (r) => r.status || 'nuovo';
@@ -6122,7 +6126,7 @@ async function openMandView(r) {
   const { data: u, error } = await sb.storage.from('archivio').createSignedUrl(r.pdf_path, 3600);
   if (error) return toast(errText(error), true);
   mvOpen = r;
-  $('#mv-frame').src = u.signedUrl;
+  $('#mv-frame').src = u.signedUrl + '#view=FitH';   // PDF largo quanto la finestra
   $('#mv-open').href = u.signedUrl;
   drawMandDialog();
   $('#mv-dialog').showModal();
@@ -6146,6 +6150,51 @@ $('#mv-fat').addEventListener('click', () => setReportStatus(mvOpen, 'fatturato'
 $('#mv-x').addEventListener('click', () => $('#mv-dialog').close());
 $('#mv-dialog').addEventListener('close', () => { $('#mv-frame').src = 'about:blank'; deskWide(); });
 $('#mand-dialog').addEventListener('close', () => deskWide());
+// ---- programma Windows: copia automatica dei mandatini in PDF in una cartella del PC, divisi per tecnico
+//  Il programma dice se la cartella è impostata e quali mandatini ha già salvato; la pagina scarica i PDF mancanti e glieli passa.
+if (DESKTOP) {
+  DESKTOP.addEventListener('message', (e) => {
+    let m; try { m = typeof e.data === 'string' ? JSON.parse(e.data) : e.data; } catch { return; }
+    if (m?.type === 'desk') {
+      const was = desk.exportOn;
+      desk.ver = m.ver; desk.exportOn = !!m.exportOn;
+      if (desk.exportOn && !was && state.user) loadMandatini();
+    } else if (m?.type === 'export-need') deskExportDo(m.ids || []);
+    else if (m?.type === 'export-sync' && state.user) loadMandatini();
+  });
+  DESKTOP.postMessage(JSON.stringify({ type: 'hello' }));
+}
+const deskKey = (r) => r.pdf_path || '';
+function deskExportSync() {
+  if (!DESKTOP || !desk.exportOn || !mv.list?.length) return;
+  if (desk.busy) { desk.again = true; return; }
+  const items = mv.list.filter((r) => r.kind === 'mandatino' && !r.draft && r.pdf_path).map((r) => ({ id: r.id, key: deskKey(r) }));
+  DESKTOP.postMessage(JSON.stringify({ type: 'export-check', items }));
+}
+async function deskExportDo(ids) {
+  if (!ids.length) return;
+  desk.busy = true;
+  let ok = 0;
+  try {
+    for (const id of ids) {
+      const r = mv.list.find((x) => x.id === id);
+      if (!r?.pdf_path) continue;
+      const { data: blob, error } = await sb.storage.from('archivio').download(r.pdf_path);
+      if (error || !blob) continue;
+      const b64 = await new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(String(fr.result).split(',')[1]); fr.onerror = rej; fr.readAsDataURL(blob); });
+      const d = r.data || {};
+      const tech = (d.technician || state.profiles.get(r.author)?.display_name || 'Senza tecnico').trim();
+      const num = (r.number || 'senza numero').replace(/\//g, '-') + (d.rev ? ` rev.${d.rev}` : '');
+      const client = d['c.name'] || clientName(r.client_id) || '';
+      const file = `Mandatino ${num}${client ? ' - ' + client : ''}.pdf`;
+      DESKTOP.postMessage(JSON.stringify({ type: 'export-save', id: r.id, key: deskKey(r), tech, file, date: r.work_date, b64 }));
+      ok++;
+    }
+  } catch (e) { console.warn('copia mandatini', e); }
+  desk.busy = false;
+  if (desk.again) { desk.again = false; deskExportSync(); }
+}
+
 /** programma Windows (pannello stretto): finestra larga finché c'è un mandatino aperto */
 let deskWideOn = false;
 function deskWide() {
@@ -6153,7 +6202,7 @@ function deskWide() {
   const on = $('#mand-dialog').open || $('#mv-dialog').open;
   if (on === deskWideOn) return;
   deskWideOn = on;
-  DESKTOP.postMessage(JSON.stringify({ type: 'wide', on }));
+  DESKTOP.postMessage(JSON.stringify({ type: 'wide', on, pdf: on && $('#mv-dialog').open }));
 }
 
 async function sendAlert(message, recipients = null, photos = []) {
@@ -6476,7 +6525,7 @@ setInterval(checkReminders, 30000);
 // =====================================================================
 function subscribeRealtime() {
   if (state.channel) sb.removeChannel(state.channel);
-  let t, tm, ta, tc;
+  let t, tm, ta, tc, tr;
   const refetch = () => { clearTimeout(t); t = setTimeout(() => { state.calendar?.refetchEvents(); if (state.board) renderBoard(); if (QUICK) qLoad(); }, 300); };
   const reloadTeams = () => { clearTimeout(tm); tm = setTimeout(loadTeams, 300); };
   state.channel = sb.channel('rc-live')
@@ -6485,6 +6534,7 @@ function subscribeRealtime() {
     .on('postgres_changes', { event: '*', schema: 'public', table: 'alerts' }, () => { clearTimeout(ta); ta = setTimeout(loadAlerts, 300); })
     .on('postgres_changes', { event: '*', schema: 'public', table: 'clients' }, () => { clearTimeout(tc); tc = setTimeout(loadClients, 1500); })
     .on('postgres_changes', { event: '*', schema: 'public', table: 'devices' }, () => { clearTimeout(tc); tc = setTimeout(loadClients, 1500); })
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'reports' }, () => { clearTimeout(tr); tr = setTimeout(loadMandatini, 2000); })
     .subscribe();
 }
 document.addEventListener('visibilitychange', () => {
