@@ -4856,7 +4856,7 @@ $('#vat-lookup').addEventListener('click', async () => {
     const { data, error } = await sb.functions.invoke('lookup-vat', { body: { vat: raw } });
     if (error) throw error;
     if (!data.ok) throw new Error(data.error || 'Ricerca non riuscita');
-    const web = `<a href="https://www.google.com/search?hl=it&q=${encodeURIComponent('"' + digits + '" partita iva')}" target="_blank" rel="noopener">🔍 Cerca sul web</a>`;
+    const web = `<a href="https://www.google.com/search?hl=it&q=${encodeURIComponent('p.iva ' + digits)}" target="_blank" rel="noopener">🔍 Cerca sul web</a>`;
     if (!data.valid) { msg.innerHTML = 'Partita IVA non trovata in VIES' + (data.registry ? ' né nel registro imprese' : '') + ' · ' + web; msg.className = 'small err'; return; }
     f.vat.value = data.vat;
     const fill = (k, v) => { if (v && f[k]) f[k].value = v; };
@@ -5572,7 +5572,7 @@ async function mandVatLookup(raw) {
   if (v === mandVatLast) return;
   if (!pivaOk(v)) { mandVatMsg('⚠️ P.IVA non corretta (cifra di controllo sbagliata)', 'err'); return; }
   mandVatLast = v;
-  const web = `<a href="https://www.google.com/search?q=${encodeURIComponent('"' + v + '" partita iva')}" target="_blank" rel="noopener">🔍 Cerca sul web</a>`;
+  const web = `<a href="https://www.google.com/search?q=${encodeURIComponent('p.iva ' + v)}" target="_blank" rel="noopener">🔍 Cerca sul web</a>`;
   const known = state.clients.find((c) => String(c.vat || '').toUpperCase().replace(/[\s.]/g, '').replace(/^IT/, '') === v);
   if (known) {
     mandFillClient(known); $('#mand-client').value = known.name; drawMandPaper();
