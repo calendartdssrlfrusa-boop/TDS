@@ -1221,6 +1221,8 @@ dialog::backdrop { background: rgba(15, 17, 40, .35); backdrop-filter: blur(4px)
       <a class="btn" id="mv-open" target="_blank" rel="noopener">Apri in un'altra scheda</a>
       <button type="button" class="btn" id="mv-acc">👁 Accettato</button>
       <button type="button" class="btn" id="mv-fat" style="background:#1e8e3e;border-color:#1e8e3e;color:#fff">💶 Fatturato</button>
+      <button type="button" class="btn" id="mv-edit">✏️ Modifica e riemetti</button>
+      <button type="button" class="btn" id="mv-conv">🔁 Trasforma in mandatino</button>
       <button type="button" class="btn danger" id="mv-del">Elimina</button>
       <button type="button" class="icon-btn sm" id="mv-x" title="Chiudi" data-ico="x"></button>
     </div>
@@ -1363,7 +1365,7 @@ const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {
 // modalità: pagina normale, oppure pannello rapido (#rapido) aperto dal programma PC
 const QUICK = /^#rapido/i.test(location.hash);
 const DESKTOP = window.chrome?.webview || null;   // presente solo dentro il programma PC
-const SITE_VERSION = '2026-12-15 · bozze mandatino';   // si vede nel menu e nel pannello: serve a capire se la pagina è aggiornata
+const SITE_VERSION = '2026-12-17 · riemissione mandatini';   // si vede nel menu e nel pannello: serve a capire se la pagina è aggiornata
 const ANDROID = window.RenkoApp?.notify ? window.RenkoApp : null;   // presente solo dentro l'app Android
 const BASE_URL = location.origin + location.pathname;
 if (QUICK) document.title = 'Renko · Rapido';
@@ -5526,10 +5528,12 @@ function mandFillClient(c) {
   if (!d.signer && c.contact) d.signer = c.contact;
 }
 
-function openMandatino({ alert = null, client = null, event = null, draft = null } = {}) {
+function openMandatino({ alert = null, client = null, event = null, draft = null, edit = null, fromReport = null } = {}) {
   if (draft) return openDraft(draft);
+  if (edit) return openDraft(edit, 'edit');
+  if (fromReport) return openFromReport(fromReport);
   const now = itNow();
-  mand.draftId = null;
+  mand.draftId = null; mand.editId = null; mand.fromReportId = null;
   mand.alert = alert; mand.event = event; mand.client = null; mand.sig = {}; mand.auto = new Set(['receipt']);
   const me = state.profile?.display_name || '';
   mand.data = { center: MAND_CENTER, brand: state.profile?.brand_code || MAND_BRAND, number: '', date: now.date, time: now.time, end_date: now.date, end_time: now.time, technician: me };
@@ -5565,6 +5569,7 @@ function openMandatino({ alert = null, client = null, event = null, draft = null
   $('#mand-client').value = client ? client.name : '';
   $('#mand-clients').innerHTML = state.clients.map((c) => `<option value="${esc(c.name)}">${esc([c.vat, c.city].filter(Boolean).join(' · '))}</option>`).join('');
   $('#mand-sub').textContent = alert ? '· dall\'allerta' : event ? '· dall\'impegno' : '';
+  $('#mand-draft').hidden = false; $('#mand-save').textContent = '💾 Salva e crea PDF';
   $('#mand-save').disabled = false;
   $('#mand-dialog').showModal();
   deskWide();
@@ -5572,24 +5577,67 @@ function openMandatino({ alert = null, client = null, event = null, draft = null
   setTimeout(drawMandPaper, 350);   // dopo che il programma Windows ha allargato la finestra
 }
 // riapre una bozza salvata: tutti i campi (e le firme fatte dal sito) come li avevi lasciati
-function openDraft(r) {
-  mand.draftId = r.id;
+// riapre una bozza (mode 'draft') o un mandatino già fatto da correggere e riemettere (mode 'edit')
+function openDraft(r, mode = 'draft') {
+  mand.draftId = mode === 'draft' ? r.id : null;
+  mand.editId = mode === 'edit' ? r.id : null;
+  mand.edit = mode === 'edit' ? r : null;
+  mand.fromReportId = null;
   mand.alert = r.alert_id ? { id: r.alert_id } : null;
   mand.event = r.event_id ? { id: r.event_id } : null;
   mand.client = r.client_id ? clientById(r.client_id) || null : null;
   mand.data = { ...(r.data || {}) };
   mand.sig = {};
   for (const k of ['sig_tech', 'sig_client']) if (mand.data[k]) { mand.sig[k] = mand.data[k]; delete mand.data[k]; }
-  mand.auto = new Set(['total', 'receipt'].filter((k) => !mand.data[k]));
+  mand.auto = mandGuessAuto(mand.data);
   $('#mand-client').value = mand.client ? mand.client.name : (mand.data['c.name'] || '');
   $('#mand-clients').innerHTML = state.clients.map((c) => `<option value="${esc(c.name)}">${esc([c.vat, c.city].filter(Boolean).join(' · '))}</option>`).join('');
-  $('#mand-sub').textContent = '· bozza da finalizzare';
+  $('#mand-sub').textContent = mode === 'edit' ? `· modifica e riemissione del n. ${r.number || ''}` : '· bozza da finalizzare';
+  $('#mand-draft').hidden = mode === 'edit';   // un mandatino già emesso non torna bozza
+  $('#mand-save').textContent = mode === 'edit' ? '💾 Riemetti PDF' : '💾 Salva e crea PDF';
   $('#mand-save').disabled = false;
   $('#mand-dialog').showModal();
   deskWide();
   requestAnimationFrame(drawMandPaper);
   setTimeout(drawMandPaper, 350);
 }
+// rapportino → mandatino: foglio già compilato con i dati del rapportino (si salva come mandatino nuovo)
+function openFromReport(r) {
+  const author = state.profiles.get(r.author);
+  const dIt = (iso) => { const m = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? `${m[3]}/${m[2]}/${m[1]}` : itNow().date; };
+  openMandatino({ event: null, client: r.client_id ? clientById(r.client_id) || null : null });
+  mand.fromReportId = r.id;
+  mand.event = r.event_id ? { id: r.event_id } : null;
+  Object.assign(mand.data, {
+    date: dIt(r.work_date), end_date: dIt(r.work_date),
+    time: r.started_at || mand.data.time, end_time: r.ended_at || mand.data.end_time,
+    technician: author?.display_name || mand.data.technician, brand: author?.brand_code || mand.data.brand,
+    signer: r.signer || mand.data.signer || '',
+  });
+  const lines = [...wrapWords(r.description || '', 78), ...(r.materials ? wrapWords('Materiale: ' + r.materials, 78) : [])].slice(0, 9);
+  for (let i = 0; i < 9; i++) delete mand.data[`l${i}.desc`];
+  lines.forEach((t, i) => { mand.data[`l${i}.desc`] = t; });
+  $('#mand-sub').textContent = '· dal rapportino del ' + itDate(r.work_date) + (author ? ' di ' + author.display_name : '');
+  $('#mand-draft').hidden = true;
+  drawMandPaper();
+}
+
+/** riaprendo un mandatino: i valori uguali al calcolo restano automatici (si ricalcolano se cambi prezzi) */
+function mandGuessAuto(d) {
+  const auto = new Set();
+  const same = (a, b) => num(a) != null && num(b) != null && Math.abs(num(a) - num(b)) < 0.006;
+  let sum = 0, any = false;
+  for (const r of mandMoneyKeys()) {
+    const q = num(d[`${r}.qty`]) ?? (d[`${r}.price`] ? 1 : null), p = num(d[`${r}.price`]), a = d[`${r}.amount`];
+    if (!a || (q != null && p != null && same(a, q * p))) auto.add(`${r}.amount`);
+    if (num(a) != null) { sum += num(a); any = true; }
+  }
+  const tot = any ? Math.round(sum * (d.no_vat ? 1 : 1 + MAND_IVA) * 100) / 100 : null;
+  if (!d.total || (tot != null && same(d.total, tot))) auto.add('total');
+  if (!d.receipt || same(d.receipt, d.total)) auto.add('receipt');
+  return auto;
+}
+
 function mandCollect() {
   const d = { ...mand.data };
   $$('#mand-paper input.mf').forEach((i) => { d[i.dataset.key] = i.value.trim(); });
@@ -5868,24 +5916,43 @@ $('#mand-save').addEventListener('click', async () => {
   btn.disabled = true; btn.textContent = 'Salvo…';
   try {
     await loadPdfLib();
+    // le firme restano salvate nel mandatino: servono se un domani lo correggi e lo riemetti
+    if (mand.sig.sig_tech) d.sig_tech = mand.sig.sig_tech; else delete d.sig_tech;
+    if (mand.sig.sig_client) d.sig_client = mand.sig.sig_client; else delete d.sig_client;
+    if (mand.editId) {   // riemissione: stesso numero, una revisione in più
+      if (mand.edit?.status === 'fatturato' && !confirm('Questo mandatino è già FATTURATO. Riemetterlo lo rimette tra quelli «da vedere». Continuare?')) throw new Error('Riemissione annullata');
+      d.rev = (Number(mand.edit?.data?.rev) || 0) + 1;
+      d.reissued_at = new Date().toISOString();
+    }
+    if (mand.fromReportId) d.from_report = mand.fromReportId;
     const row = mandRow(d, false);
     if (!mand.draftId) delete row.draft;   // così funziona anche senza la patch 023
-    const ins = mand.draftId
-      ? await sb.from('reports').update(row).eq('id', mand.draftId).select('id,number').single()   // bozza → finalizzata (arriva il numero)
-      : await sb.from('reports').insert(row).select('id,number').single();
-    if (ins.error) throw new Error(is017(ins.error) ? NEED017 : errText(ins.error));
+    if (mand.editId) { row.status = 'nuovo'; delete row.alert_id; delete row.event_id; }
+    const ins = mand.editId
+      ? await sb.from('reports').update(row).eq('id', mand.editId).select('id,number').single()
+      : mand.draftId
+        ? await sb.from('reports').update(row).eq('id', mand.draftId).select('id,number').single()   // bozza → finalizzata (arriva il numero)
+        : await sb.from('reports').insert(row).select('id,number').single();
+    if (ins.error) throw new Error(is017(ins.error) ? NEED017 : /0 rows|PGRST116/i.test(ins.error.message || ins.error.code || '') ? 'Lo può modificare solo chi l\'ha fatto (o l\'amministratore)' : errText(ins.error));
     d.number = ins.data.number;
-    const doc = await buildMandPdf(d, mand.sig);
+    const shownNumber = d.rev ? `${d.number} rev.${d.rev}` : d.number;
+    const doc = await buildMandPdf({ ...d, number: shownNumber }, mand.sig);
     const blob = doc.output('blob');
-    const name = `Mandatino ${d.number.replace('/', '-')} ${d['c.name']}`.replace(/[\\/:*?"<>|]+/g, ' ').slice(0, 80) + '.pdf';
+    const name = `Mandatino ${shownNumber.replace('/', '-')} ${d['c.name']}`.replace(/[\\/:*?"<>|]+/g, ' ').slice(0, 80) + '.pdf';
     const path = `${state.teamId}/rapportini/${row.work_date}/mandatino-${d.number.replace('/', '-')}-${crypto.randomUUID().slice(0, 6)}.pdf`;
     const up = await sb.storage.from('archivio').upload(path, blob, { contentType: 'application/pdf' });
     if (up.error) toast('PDF creato ma non salvato nel cloud: ' + up.error.message, true);
-    else await sb.from('reports').update({ pdf_path: path }).eq('id', ins.data.id);
+    else {
+      await sb.from('reports').update({ pdf_path: path }).eq('id', ins.data.id);
+      if (mand.editId && mand.edit?.pdf_path && mand.edit.pdf_path !== path) sb.storage.from('archivio').remove([mand.edit.pdf_path]).catch(() => {});   // via il PDF vecchio
+    }
+    if (mand.fromReportId) {   // il rapportino resta, collegato al mandatino
+      await sb.from('reports').update({ converted_to: ins.data.id, status: 'accettato' }).eq('id', mand.fromReportId);
+    }
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob); a.download = name; document.body.append(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 60000);
-    toast(`📝 Mandatino ${d.number} salvato`);
+    toast(mand.editId ? `📝 Mandatino ${shownNumber} riemesso` : `📝 Mandatino ${d.number} salvato`);
     // l'appuntamento non aveva il cliente collegato: lo collego, così la prossima volta se lo ricorda
     if (mand.event && mand.client && !mand.event.client_id && mand.event.owner_id === state.user.id) {
       sb.from('events').update({ client_id: mand.client.id }).eq('id', mand.event.id).then(({ error: e3 }) => { if (!e3) state.calendar?.refetchEvents(); });
@@ -5987,10 +6054,14 @@ function drawMandView() {
       <div style="min-width:0"><div class="mv-t">${esc(cl)} ${r.draft ? '<span class="st accettato">📝 Bozza</span>' : `<span class="st ${st}">${ST_LABEL[st]}</span>`}${r.data?.no_vat ? ` <span class="st noiva">Senza IVA${r.data.total ? ' · € ' + esc(r.data.total) : ''}</span>` : ''}</div>
         <div class="mv-sub">${esc(title)} · ${itDate(r.work_date)} · ${esc(who?.display_name || '—')}${r.data?.brand ? ' (' + esc(r.data.brand) + ')' : ''}
           ${st !== 'nuovo' && r.status_at ? ` · ${st === 'fatturato' ? 'fatturato' : 'accettato'} da ${esc(state.profiles.get(r.status_by)?.display_name || '—')} il ${new Date(r.status_at).toLocaleDateString('it-IT')}` : ''}
-          ${r.invoice_ref ? ' · fatt. ' + esc(r.invoice_ref) : ''}</div>
+          ${r.invoice_ref ? ' · fatt. ' + esc(r.invoice_ref) : ''}
+          ${r.data?.rev ? ` · <b>riemesso</b> (rev.${esc(String(r.data.rev))})` : ''}
+          ${r.converted_to ? ` · ➜ trasformato in <b>Mandatino ${esc(mv.list.find((x) => x.id === r.converted_to)?.number || '')}</b>` : ''}</div>
         ${r.description ? `<div class="mv-desc">${esc(r.description.split('\n').join(' · '))}</div>` : ''}</div>
       <div class="mv-act">${r.draft ? `<button class="btn small primary" data-open>✏️ Finalizza</button>
         ${isAdmin() || r.author === state.user.id ? '<button class="icon-btn sm" data-del title="Elimina bozza">✕</button>' : ''}` : `
+        ${r.kind === 'mandatino' && (isAdmin() || r.author === state.user.id) ? '<button class="btn small" data-edit title="Correggi e riemetti il PDF (stesso numero)">✏️ Modifica</button>' : ''}
+        ${r.kind !== 'mandatino' && !r.converted_to ? '<button class="btn small" data-conv title="Crea un mandatino vero con i dati di questo rapportino">🔁 In mandatino</button>' : ''}
         ${st === 'nuovo' ? '<button class="btn small" data-s="accettato">👁 Accettato</button>' : ''}
         ${st !== 'fatturato' ? '<button class="btn small" data-s="fatturato">💶 Fatturato</button>' : ''}
         ${st !== 'nuovo' ? '<button class="btn small" data-s="nuovo" title="Rimetti da vedere">↩</button>' : ''}
@@ -5998,6 +6069,8 @@ function drawMandView() {
       </div>`;
     el.addEventListener('click', (e) => {
       if (e.target.closest('[data-del]')) { e.stopPropagation(); deleteReport(r); return; }
+      if (e.target.closest('[data-edit]')) { e.stopPropagation(); openMandatino({ edit: r }); return; }
+      if (e.target.closest('[data-conv]')) { e.stopPropagation(); openMandatino({ fromReport: r }); return; }
       const b = e.target.closest('[data-s]');
       if (b) { e.stopPropagation(); setReportStatus(r, b.dataset.s); return; }
       if (r.draft) { openMandatino({ draft: r }); return; }   // bozza: si riapre per finirla
@@ -6062,7 +6135,11 @@ function drawMandDialog() {
   $('#mv-acc').hidden = st !== 'nuovo';
   $('#mv-fat').hidden = st === 'fatturato';
   $('#mv-del').hidden = !isAdmin();
+  $('#mv-edit').hidden = !(r.kind === 'mandatino' && (isAdmin() || r.author === state.user.id));
+  $('#mv-conv').hidden = !(r.kind !== 'mandatino' && !r.converted_to);
 }
+$('#mv-edit').addEventListener('click', () => { const r = mvOpen; $('#mv-dialog').close(); openMandatino({ edit: r }); });
+$('#mv-conv').addEventListener('click', () => { const r = mvOpen; $('#mv-dialog').close(); openMandatino({ fromReport: r }); });
 $('#mv-del').addEventListener('click', () => deleteReport(mvOpen));
 $('#mv-acc').addEventListener('click', () => setReportStatus(mvOpen, 'accettato'));
 $('#mv-fat').addEventListener('click', () => setReportStatus(mvOpen, 'fatturato'));
