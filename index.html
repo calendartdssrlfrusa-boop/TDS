@@ -1390,7 +1390,7 @@ const QUICK = /^#rapido/i.test(location.hash);
 const DESKTOP = window.chrome?.webview || null;   // presente solo dentro il programma PC
 if (DESKTOP) document.documentElement.classList.add('desk');
 const desk = { ver: null, exportOn: false, busy: false, again: false };   // programma Windows (vedi «copia automatica dei mandatini»)
-const SITE_VERSION = '2026-12-17 · ricerca P.IVA nel mandatino';   // si vede nel menu e nel pannello: serve a capire se la pagina è aggiornata
+const SITE_VERSION = '2026-12-17 · ricerca P.IVA anche in Clienti';   // si vede nel menu e nel pannello: serve a capire se la pagina è aggiornata
 const ANDROID = window.RenkoApp?.notify ? window.RenkoApp : null;   // presente solo dentro l'app Android
 const BASE_URL = location.origin + location.pathname;
 if (QUICK) document.title = 'Renko · Rapido';
@@ -4856,12 +4856,16 @@ $('#vat-lookup').addEventListener('click', async () => {
     const { data, error } = await sb.functions.invoke('lookup-vat', { body: { vat: raw } });
     if (error) throw error;
     if (!data.ok) throw new Error(data.error || 'Ricerca non riuscita');
-    if (!data.valid) { msg.textContent = 'Partita IVA non attiva o non trovata nell\'archivio VIES.'; msg.className = 'small err'; return; }
+    const web = `<a href="https://www.google.com/search?hl=it&q=${encodeURIComponent('"' + digits + '" partita iva')}" target="_blank" rel="noopener">🔍 Cerca sul web</a>`;
+    if (!data.valid) { msg.innerHTML = 'Partita IVA non trovata in VIES' + (data.registry ? ' né nel registro imprese' : '') + ' · ' + web; msg.className = 'small err'; return; }
     f.vat.value = data.vat;
-    const fill = (k, v) => { if (v) f[k].value = v; };
+    const fill = (k, v) => { if (v && f[k]) f[k].value = v; };
+    const fillEmpty = (k, v) => { if (v && f[k] && !f[k].value.trim()) f[k].value = v; };
     fill('name', data.name); fill('address', data.address); fill('zip', data.zip); fill('city', data.city); fill('province', data.province);
-    msg.textContent = data.name ? '✓ Partita IVA valida: dati compilati.' : '✓ Partita IVA valida (nome non disponibile da VIES: compilalo tu).';
-    msg.className = 'small ok';
+    fillEmpty('pec', data.pec); fillEmpty('sdi', data.sdi); fillEmpty('tax_code', data.tax_code);
+    const src = data.source === 'registro' ? 'registro imprese' : 'VIES';
+    if (data.name) { msg.textContent = `✓ Dati compilati da ${src}.`; msg.className = 'small ok'; }
+    else { msg.innerHTML = `✓ Partita IVA valida, ma ${src} non dà il nome · ${web}`; msg.className = 'small'; }
   } catch (e) {
     msg.textContent = 'Ricerca non disponibile: ' + (e.message || e) + ' (la funzione lookup-vat è installata su Supabase?)';
     msg.className = 'small err';
