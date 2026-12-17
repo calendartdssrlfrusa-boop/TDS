@@ -1223,6 +1223,7 @@ html.desk #mv-dialog { width: calc(100% - .5rem); height: calc(100dvh - .5rem); 
     <input id="mand-client" list="mand-clients" placeholder="🔎 Cliente: scrivi il nome o la P.IVA per riempire i dati…" autocomplete="off">
     <datalist id="mand-clients"></datalist>
     <button type="button" class="btn small" id="mand-ser" title="Fotografa o scrivi la matricola: trovo cassa e cliente">🔢 Matricola</button>
+    <span id="mand-vat-msg" class="small" hidden></span>
     <datalist id="mand-models"></datalist>
     <datalist id="mand-works"></datalist>
     <span class="small muted">Tocca i campi del foglio per scrivere · le firme si fanno col dito o col mouse</span>
@@ -1389,7 +1390,7 @@ const QUICK = /^#rapido/i.test(location.hash);
 const DESKTOP = window.chrome?.webview || null;   // presente solo dentro il programma PC
 if (DESKTOP) document.documentElement.classList.add('desk');
 const desk = { ver: null, exportOn: false, busy: false, again: false };   // programma Windows (vedi «copia automatica dei mandatini»)
-const SITE_VERSION = '2026-12-17 · modelli, lavori, matricola';   // si vede nel menu e nel pannello: serve a capire se la pagina è aggiornata
+const SITE_VERSION = '2026-12-17 · ricerca P.IVA nel mandatino';   // si vede nel menu e nel pannello: serve a capire se la pagina è aggiornata
 const ANDROID = window.RenkoApp?.notify ? window.RenkoApp : null;   // presente solo dentro l'app Android
 const BASE_URL = location.origin + location.pathname;
 if (QUICK) document.title = 'Renko · Rapido';
@@ -5557,6 +5558,46 @@ function mandPickWork(row, v) {
   mandTotals();
 }
 
+// ---- P.IVA scritta nel mandatino → cliente in elenco, altrimenti ricerca online (VIES, poi registro imprese se configurato)
+let mandVatT = null, mandVatLast = '';
+function mandVatMsg(html, cls = 'muted') { const m = $('#mand-vat-msg'); m.hidden = !html; m.className = 'small ' + cls; m.innerHTML = html || ''; }
+function mandVatInput(raw) { clearTimeout(mandVatT); mandVatT = setTimeout(() => mandVatLookup(raw), 700); }
+async function mandVatLookup(raw) {
+  const v = String(raw || '').toUpperCase().replace(/[\s.\-]/g, '').replace(/^IT/, '');
+  if (!/^\d{11}$/.test(v)) { if (!v) mandVatMsg(''); return; }
+  if (v === mandVatLast) return;
+  if (!pivaOk(v)) { mandVatMsg('⚠️ P.IVA non corretta (cifra di controllo sbagliata)', 'err'); return; }
+  mandVatLast = v;
+  const web = `<a href="https://www.google.com/search?q=${encodeURIComponent('"' + v + '" partita iva')}" target="_blank" rel="noopener">🔍 Cerca sul web</a>`;
+  const known = state.clients.find((c) => String(c.vat || '').toUpperCase().replace(/[\s.]/g, '').replace(/^IT/, '') === v);
+  if (known) {
+    mandFillClient(known); $('#mand-client').value = known.name; drawMandPaper();
+    mandVatMsg('✓ Cliente già in elenco: ' + esc(known.name), 'ok'); return;
+  }
+  mandVatMsg('⏳ Cerco la P.IVA online…');
+  try {
+    const { data, error } = await sb.functions.invoke('lookup-vat', { body: { vat: v } });
+    if (error) throw error;
+    if (!data.ok) throw new Error(data.error || 'ricerca non riuscita');
+    if (mandVatLast !== v || !$('#mand-dialog').open) return;
+    if (!data.valid) { mandVatMsg('P.IVA non trovata in VIES' + (data.registry ? ' né nel registro imprese' : '') + ' · ' + web, 'err'); return; }
+    const d = mand.data, set = (k, val) => { if (val && !String(d[k] || '').trim()) d[k] = val; };
+    set('c.name', data.name);
+    const m = String(data.address || '').match(/^(.*?)[,\s]+(\d+[a-zA-Z]?(?:\/\w+)?)\s*$/);
+    set('c.street', m ? m[1] : data.address); set('c.civic', m ? m[2] : '');
+    set('c.city', [data.city, data.province ? `(${data.province})` : ''].filter(Boolean).join(' '));
+    set('c.zip', data.zip); set('c.email', data.pec); set('c.sdi', data.sdi); set('c.cf', data.tax_code);
+    if (d['c.name']) $('#mand-client').value = d['c.name'];
+    drawMandPaper();
+    const src = data.source === 'registro' ? 'registro imprese' : 'VIES';
+    mandVatMsg(data.name ? `✓ Dati presi da ${src}` + (data.status && !/attiv/i.test(data.status) ? ` · ⚠️ ${esc(data.status)}` : '')
+      : `✓ P.IVA valida, ma ${src} non dà il nome · ${web}`, data.name ? 'ok' : 'muted');
+  } catch (e) {
+    mandVatLast = '';
+    mandVatMsg('Ricerca non disponibile (' + esc(e.message || e) + ') · ' + web, 'err');
+  }
+}
+
 // ---- matricola (scritta o letta da una foto) → cassa, cliente, intestatario
 const serNorm = (s) => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '')
   .replace(/[OQD]/g, '0').replace(/[IL]/g, '1').replace(/S/g, '5').replace(/B/g, '8').replace(/Z/g, '2').replace(/G/g, '6');
@@ -5695,6 +5736,7 @@ function openMandatino({ alert = null, client = null, event = null, draft = null
   const now = itNow();
   mand.draftId = null; mand.editId = null; mand.fromReportId = null;
   mand.alert = alert; mand.event = event; mand.client = null; mand.sig = {}; mand.auto = new Set(['receipt']);
+  mandVatMsg(''); mandVatLast = '';
   const me = state.profile?.display_name || '';
   mand.data = { center: MAND_CENTER, brand: state.profile?.brand_code || MAND_BRAND, number: '', date: now.date, time: now.time, end_date: now.date, end_time: now.time, technician: me };
   const lines = [];
@@ -5743,6 +5785,7 @@ function openDraft(r, mode = 'draft') {
   mand.editId = mode === 'edit' ? r.id : null;
   mand.edit = mode === 'edit' ? r : null;
   mand.fromReportId = null;
+  mandVatMsg(''); mandVatLast = '';
   mand.alert = r.alert_id ? { id: r.alert_id } : null;
   mand.event = r.event_id ? { id: r.event_id } : null;
   mand.client = r.client_id ? clientById(r.client_id) || null : null;
@@ -5969,6 +6012,7 @@ function drawMandPaper() {
       el.addEventListener('input', () => { mand.data[it.key] = el.value; mand.auto.delete(it.key); mandRecalc(it.key); });
       // suggerimenti mentre scrivi: modelli di cassa e lavori con prezzo
       if (/^d\d\.model$/.test(it.key)) el.setAttribute('list', 'mand-models');
+      if (it.key === 'c.vat') { el.placeholder = 'scrivi la P.IVA: cerco i dati'; el.addEventListener('input', () => mandVatInput(el.value)); }
       if (/^l\d\.desc$/.test(it.key)) {
         el.setAttribute('list', 'mand-works');
         el.addEventListener('input', () => mandPickWork(it.key.split('.')[0], el.value));
