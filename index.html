@@ -374,6 +374,10 @@ input.chip { padding: .2rem .5rem; }
 #mand-dialog { width: min(1000px, calc(100% - .8rem)); max-height: calc(100dvh - .8rem); padding: .8rem; }
 #mand-dialog .mand-top { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
 #mand-dialog .mand-top input { flex: 1; min-width: 14rem; }
+#ser-dialog { width: min(560px, calc(100% - .8rem)); padding: 1rem; }
+#ser-list .ser-hit { text-align: left; display: block; width: 100%; padding: .55rem .7rem; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); cursor: pointer; font: inherit; color: inherit; }
+#ser-list .ser-hit:hover { border-color: var(--primary, #5b4bdb); }
+#ser-list .ser-hit small { display: block; color: var(--muted, #5f6368); }
 #mand-wrap { overflow: auto; border: 1px solid var(--line); border-radius: 8px; background: #8a8f98; padding: 8px; margin: .6rem 0; max-height: calc(100dvh - 11rem); }
 #mand-paper { position: relative; background: #fff; color: #111; margin: 0 auto; box-shadow: 0 2px 10px rgba(0,0,0,.3); }
 #mand-paper .mb { position: absolute; border: 0 solid #222; box-sizing: border-box; pointer-events: none; }
@@ -1196,6 +1200,20 @@ html.desk #mv-dialog { width: calc(100% - .5rem); height: calc(100dvh - .5rem); 
 </dialog>
 
 <!-- mandatino: rapporto di intervento tecnico -->
+<dialog id="ser-dialog">
+  <h3 style="margin:0 0 .5rem">🔢 Matricola della cassa</h3>
+  <div class="row" style="gap:.4rem">
+    <input id="ser-q" placeholder="Scrivi la matricola (es. 72MU1234567)" autocomplete="off" style="flex:1">
+    <button type="button" class="btn primary" id="ser-go">Cerca</button>
+  </div>
+  <div class="row" style="gap:.4rem;margin-top:.5rem;align-items:center">
+    <button type="button" class="btn" id="ser-photo">📷 Foto dell'etichetta</button>
+    <input type="file" id="ser-file" accept="image/*" capture="environment" hidden>
+    <span class="small muted" id="ser-status"></span>
+  </div>
+  <div id="ser-list" style="display:flex;flex-direction:column;gap:.35rem;margin-top:.6rem"></div>
+  <div class="row" style="justify-content:flex-end;margin-top:.6rem"><button type="button" class="btn" id="ser-x">Chiudi</button></div>
+</dialog>
 <dialog id="mand-dialog">
   <div class="row" style="justify-content:space-between">
     <h2 style="margin:0">📝 Mandatino <span class="muted small" id="mand-sub"></span></h2>
@@ -1204,6 +1222,9 @@ html.desk #mv-dialog { width: calc(100% - .5rem); height: calc(100dvh - .5rem); 
   <div class="mand-top">
     <input id="mand-client" list="mand-clients" placeholder="🔎 Cliente: scrivi il nome o la P.IVA per riempire i dati…" autocomplete="off">
     <datalist id="mand-clients"></datalist>
+    <button type="button" class="btn small" id="mand-ser" title="Fotografa o scrivi la matricola: trovo cassa e cliente">🔢 Matricola</button>
+    <datalist id="mand-models"></datalist>
+    <datalist id="mand-works"></datalist>
     <span class="small muted">Tocca i campi del foglio per scrivere · le firme si fanno col dito o col mouse</span>
   </div>
   <div id="mand-wrap"><div id="mand-paper"></div></div>
@@ -1368,7 +1389,7 @@ const QUICK = /^#rapido/i.test(location.hash);
 const DESKTOP = window.chrome?.webview || null;   // presente solo dentro il programma PC
 if (DESKTOP) document.documentElement.classList.add('desk');
 const desk = { ver: null, exportOn: false, busy: false, again: false };   // programma Windows (vedi «copia automatica dei mandatini»)
-const SITE_VERSION = '2026-12-17 · firma dal rapportino';   // si vede nel menu e nel pannello: serve a capire se la pagina è aggiornata
+const SITE_VERSION = '2026-12-17 · modelli, lavori, matricola';   // si vede nel menu e nel pannello: serve a capire se la pagina è aggiornata
 const ANDROID = window.RenkoApp?.notify ? window.RenkoApp : null;   // presente solo dentro l'app Android
 const BASE_URL = location.origin + location.pathname;
 if (QUICK) document.title = 'Renko · Rapido';
@@ -5513,6 +5534,142 @@ function wrapWords(text, max) {
   return out;
 }
 
+// ---- voci pronte: modelli di cassa (per marchio) e lavori con prezzo
+const MAND_MODELS = [
+  ['RCH', ['Print F', 'Print RT', 'Print F 2.0', 'Walle Mac', 'Abox', 'Asso 3', 'Ape 3', 'Apej Velocizzatore', 'Apej RT', 'Atos 15', 'Print 60', 'Print 100']],
+  ['Italretail', ['Italstart', 'Italstart RT', 'Nice', 'Spice', 'PR2', 'PR3', 'PRX', 'PR4', 'Spice T', 'Spice T Plus', 'Nice Plus']],
+  ['Epson', ['FP-81 II', 'FP-90']],
+  ['Altro', ['RT-ONE']],
+];
+const MAND_WORKS = [['Verifica Periodica Annuale', 90], ['DGFE Nuovo', 90], ['DGFE Estensione', 90]];
+$('#mand-models').innerHTML = MAND_MODELS.flatMap(([b, ms]) => ms.map((m) => `<option value="${esc(b === 'Altro' ? m : b + ' ' + m)}" label="${esc(b)}"></option>`)).join('');
+$('#mand-works').innerHTML = MAND_WORKS.map(([t, p]) => `<option value="${esc(t)}" label="€ ${money(p)}"></option>`).join('');
+/** lavoro scelto dall'elenco: quantità 1 e prezzo già messi */
+function mandPickWork(row, v) {
+  const w = MAND_WORKS.find(([t]) => t.toLowerCase() === String(v).trim().toLowerCase());
+  if (!w) return;
+  const d = mand.data;
+  if (!d[`${row}.qty`]) d[`${row}.qty`] = '1';
+  d[`${row}.price`] = money(w[1]);
+  mand.auto.add(`${row}.amount`);
+  mandRecalc(`${row}.price`);
+  for (const f of ['qty', 'price', 'amount']) { const el = $(`#mand-paper input[data-key="${row}.${f}"]`); if (el) el.value = d[`${row}.${f}`] || ''; }
+  mandTotals();
+}
+
+// ---- matricola (scritta o letta da una foto) → cassa, cliente, intestatario
+const serNorm = (s) => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '')
+  .replace(/[OQD]/g, '0').replace(/[IL]/g, '1').replace(/S/g, '5').replace(/B/g, '8').replace(/Z/g, '2').replace(/G/g, '6');
+function serialLookup(text) {
+  const t = serNorm(text);
+  const words = String(text).split(/[\s,;:]+/).map(serNorm).filter((w) => w.length >= 8);
+  const diff = (a, b) => { let n = 0; for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) n++; return n; };
+  const hit = (s) => {
+    const n = serNorm(s);
+    if (n.length < 6) return false;
+    if (t.includes(n)) return true;
+    if (n.length < 8) return false;
+    return words.some((w) => { for (let i = 0; i + n.length <= w.length; i++) if (diff(w.substr(i, n.length), n) <= 1) return true; return false; });
+  };
+  const out = new Map();
+  for (const d of state.devices || []) if (d.serial && hit(d.serial)) out.set(d.serial.toUpperCase(), { serial: d.serial, device: d, client: d.client_id ? clientById(d.client_id) : null });
+  for (const l of state.licenses || []) for (const s of l.serials || []) if (hit(s)) {
+    const k = s.toUpperCase(), e = out.get(k) || { serial: s };
+    e.license = e.license || l;
+    if (!e.client && l.client_id) e.client = clientById(l.client_id);
+    out.set(k, e);
+  }
+  return [...out.values()].map((h) => (h.device ? h : { ...h, guess: serGuessModel(h.serial) }));
+}
+/** modello più comune tra le casse con le stesse prime 4 lettere/cifre della matricola */
+function serGuessModel(serial) {
+  const p = serNorm(serial).slice(0, 4);
+  if (p.length < 4) return '';
+  const n = new Map();
+  for (const d of state.devices || []) if (d.model && serNorm(d.serial).startsWith(p)) {
+    const k = [BRAND_LABEL[d.brand] || d.brand, d.model].filter(Boolean).join(' ');
+    n.set(k, (n.get(k) || 0) + 1);
+  }
+  return [...n.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || '';
+}
+function serCandidates(text) {
+  return [...new Set((String(text).match(/[A-Za-z0-9][A-Za-z0-9 -]{6,22}[A-Za-z0-9]/g) || [])
+    .map((s) => s.replace(/[\s-]/g, '')).filter((s) => s.length >= 8 && s.length <= 20 && (s.match(/\d/g) || []).length >= 4))].slice(0, 6);
+}
+function serShow(text, fromPhoto = false) {
+  const hits = serialLookup(text);
+  const list = $('#ser-list');
+  if (hits.length) {
+    list.innerHTML = hits.map((h, i) => {
+      const model = h.device ? [BRAND_LABEL[h.device.brand] || h.device.brand, h.device.model].filter(Boolean).join(' ') : h.guess ? 'probabile ' + h.guess : '';
+      const who = h.client ? '👤 ' + h.client.name + (h.device ? '' : ' (dalla licenza)')
+        : h.license?.customer ? `👤 intestata a ${h.license.customer}${h.license.vat ? ' · P.IVA ' + h.license.vat : ''} (licenza ${h.license.number})`
+        : 'nessun cliente collegato';
+      return `<button type="button" class="ser-hit" data-i="${i}"><b>🧾 ${esc([model, h.serial].filter(Boolean).join(' · '))}</b><small>${esc(who)}</small></button>`;
+    }).join('');
+    list.querySelectorAll('[data-i]').forEach((b) => b.addEventListener('click', () => serApply(hits[+b.dataset.i])));
+    $('#ser-status').textContent = hits.length > 1 ? 'Scegli quella giusta:' : 'Tocca per riempire il mandatino:';
+    return;
+  }
+  const cands = [...new Set([...serCandidates(text), ...(!fromPhoto && /^[A-Za-z0-9-]{6,20}$/.test(text.trim()) ? [text.trim()] : [])])];
+  $('#ser-status').textContent = cands.length ? 'Matricola non presente in elenco né nelle licenze.' : 'Non ho letto nessuna matricola: riprova con più luce, o scrivila.';
+  list.innerHTML = cands.length ? '<div class="small">Ho letto queste sigle: tocca per metterla nel mandatino.</div>' + cands.map((c, i) => {
+    const g = serGuessModel(c);
+    return `<button type="button" class="ser-hit" data-c="${i}"><b>${esc(c)}</b><small>${g ? 'probabile ' + esc(g) : 'modello da scrivere'}</small></button>`;
+  }).join('') : '';
+  list.querySelectorAll('[data-c]').forEach((b) => b.addEventListener('click', () => { const c = cands[+b.dataset.c]; serApply({ serial: c, guess: serGuessModel(c) }); }));
+}
+function serApply(h) {
+  const d = mand.data;
+  if (h.client) { mandFillClient(h.client); $('#mand-client').value = h.client.name; }
+  else if (h.license) {
+    if (h.license.customer) d['c.name'] = h.license.customer;
+    if (h.license.vat) d['c.vat'] = h.license.vat;
+    $('#mand-client').value = d['c.name'] || '';
+  }
+  let i = [0, 1, 2, 3].find((k) => serNorm(d[`d${k}.serial`]) === serNorm(h.serial));
+  if (i == null) i = [0, 1, 2, 3].find((k) => !d[`d${k}.serial`]);
+  if (i == null) i = 0;
+  d[`d${i}.serial`] = h.serial;
+  const model = h.device ? [BRAND_LABEL[h.device.brand] || h.device.brand, h.device.model].filter(Boolean).join(' ') : h.guess;
+  if (model && !d[`d${i}.model`]) d[`d${i}.model`] = model;
+  $('#ser-dialog').close();
+  drawMandPaper();
+  toast('🧾 ' + [model, h.serial].filter(Boolean).join(' · ') + (h.client ? ' — ' + h.client.name : h.license?.customer ? ' — ' + h.license.customer : ''));
+}
+// lettura della foto nel browser (Tesseract, sul dispositivo: la foto non viene mandata a nessuno)
+let ocrLib = null;
+function loadOcr() {
+  if (ocrLib) return ocrLib;
+  ocrLib = new Promise((ok, ko) => {
+    const s = document.createElement('script');
+    s.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
+    s.onload = () => ok(window.Tesseract);
+    s.onerror = () => { ocrLib = null; ko(new Error('Non riesco a caricare il lettore di foto: controlla internet')); };
+    document.head.append(s);
+  });
+  return ocrLib;
+}
+async function serReadPhoto(file) {
+  $('#ser-status').textContent = '⏳ Leggo la foto… (la prima volta ci mette qualche secondo in più)';
+  $('#ser-list').innerHTML = '';
+  try {
+    const bmp = await createImageBitmap(file);
+    const k = Math.min(1, 2000 / Math.max(bmp.width, bmp.height));
+    const cv = document.createElement('canvas'); cv.width = Math.round(bmp.width * k); cv.height = Math.round(bmp.height * k);
+    const cx = cv.getContext('2d'); cx.filter = 'grayscale(1) contrast(1.4)'; cx.drawImage(bmp, 0, 0, cv.width, cv.height);
+    const T = await loadOcr();
+    const { data } = await T.recognize(cv, 'eng');
+    serShow(data.text || '', true);
+  } catch (e) { $('#ser-status').textContent = 'Lettura non riuscita: ' + (e.message || e) + ' — scrivi la matricola.'; }
+}
+$('#mand-ser').addEventListener('click', () => { $('#ser-q').value = ''; $('#ser-list').innerHTML = ''; $('#ser-status').textContent = ''; $('#ser-dialog').showModal(); $('#ser-q').focus(); });
+$('#ser-go').addEventListener('click', () => { if ($('#ser-q').value.trim()) serShow($('#ser-q').value); });
+$('#ser-q').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); $('#ser-go').click(); } });
+$('#ser-photo').addEventListener('click', () => $('#ser-file').click());
+$('#ser-file').addEventListener('change', (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) serReadPhoto(f); });
+$('#ser-x').addEventListener('click', () => $('#ser-dialog').close());
+
 function mandFillClient(c) {
   mand.client = c;
   const d = mand.data;
@@ -5810,6 +5967,12 @@ function drawMandPaper() {
       if ((it.key === 'total' || it.key === 'receipt') && mand.data.no_vat) el.classList.add('red');
       Object.assign(el.style, { left: px(it.x), top: px(it.y + .3), width: px(it.w), height: px(it.h - .6), fontSize: pt(it.size) });
       el.addEventListener('input', () => { mand.data[it.key] = el.value; mand.auto.delete(it.key); mandRecalc(it.key); });
+      // suggerimenti mentre scrivi: modelli di cassa e lavori con prezzo
+      if (/^d\d\.model$/.test(it.key)) el.setAttribute('list', 'mand-models');
+      if (/^l\d\.desc$/.test(it.key)) {
+        el.setAttribute('list', 'mand-works');
+        el.addEventListener('input', () => mandPickWork(it.key.split('.')[0], el.value));
+      }
     } else if (it.t === 'boxes') {
       // quadratini disegnati + campo trasparente sopra per scrivere
       const bx = document.createElement('div'); bx.className = 'mbx'; bx.dataset.key = it.key;
