@@ -1368,7 +1368,7 @@ const QUICK = /^#rapido/i.test(location.hash);
 const DESKTOP = window.chrome?.webview || null;   // presente solo dentro il programma PC
 if (DESKTOP) document.documentElement.classList.add('desk');
 const desk = { ver: null, exportOn: false, busy: false, again: false };   // programma Windows (vedi «copia automatica dei mandatini»)
-const SITE_VERSION = '2026-12-17 · mandatini in cartella PC';   // si vede nel menu e nel pannello: serve a capire se la pagina è aggiornata
+const SITE_VERSION = '2026-12-17 · firma dal rapportino';   // si vede nel menu e nel pannello: serve a capire se la pagina è aggiornata
 const ANDROID = window.RenkoApp?.notify ? window.RenkoApp : null;   // presente solo dentro l'app Android
 const BASE_URL = location.origin + location.pathname;
 if (QUICK) document.title = 'Renko · Rapido';
@@ -5622,7 +5622,85 @@ function openFromReport(r) {
   lines.forEach((t, i) => { mand.data[`l${i}.desc`] = t; });
   $('#mand-sub').textContent = '· dal rapportino del ' + itDate(r.work_date) + (author ? ' di ' + author.display_name : '');
   $('#mand-draft').hidden = true;
+  // la firma del cliente fatta sul rapportino passa al mandatino
+  if (r.data?.sig_client) mand.sig.sig_client = r.data.sig_client;
+  else if (r.pdf_path) {
+    const sub = $('#mand-sub').textContent;
+    $('#mand-sub').textContent = sub + ' · ⏳ recupero la firma…';
+    reportSignature(r.pdf_path).then((png) => {
+      if (mand.fromReportId !== r.id || !$('#mand-dialog').open) return;
+      $('#mand-sub').textContent = sub + (png ? '' : ' · firma non trovata: falla rifare');
+      if (png && !mand.sig.sig_client) { mand.sig.sig_client = png; drawMandPaper(); }
+    }).catch(() => { if (mand.fromReportId === r.id) $('#mand-sub').textContent = sub + ' · firma non recuperata: falla rifare'; });
+  }
   drawMandPaper();
+}
+
+// ---- firma del cliente presa dal PDF di un rapportino (quelli fatti prima che la firma venisse salvata a parte)
+//  Il riquadro della firma nel rapportino: x 40 pt, largo 247,5 pt, alto 90 pt, bordo grigio chiaro.
+let pdfjsLib = null;
+function loadPdfJs() {
+  if (pdfjsLib) return pdfjsLib;
+  const base = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/';
+  pdfjsLib = new Promise((ok, ko) => {
+    const s = document.createElement('script');
+    s.src = base + 'pdf.min.js';
+    s.onload = () => { window.pdfjsLib.GlobalWorkerOptions.workerSrc = base + 'pdf.worker.min.js'; ok(window.pdfjsLib); };
+    s.onerror = () => { pdfjsLib = null; ko(new Error('Non riesco a leggere il PDF')); };
+    document.head.append(s);
+  });
+  return pdfjsLib;
+}
+async function reportSignature(path) {
+  const { data: blob, error } = await sb.storage.from('archivio').download(path);
+  if (error || !blob) throw error || new Error('PDF non trovato');
+  const lib = await loadPdfJs();
+  const pdf = await lib.getDocument({ data: new Uint8Array(await blob.arrayBuffer()) }).promise;
+  for (let n = pdf.numPages; n >= 1; n--) {
+    const page = await pdf.getPage(n);
+    const S = 3, vp = page.getViewport({ scale: S });
+    const cv = document.createElement('canvas');
+    cv.width = Math.ceil(vp.width); cv.height = Math.ceil(vp.height);
+    const ctx = cv.getContext('2d', { willReadFrequently: true });
+    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, cv.width, cv.height);
+    await page.render({ canvasContext: ctx, viewport: vp }).promise;
+    const png = sigFromCanvas(cv, S);
+    if (png) return png;
+  }
+  return null;
+}
+/** cerca il riquadro (lato sinistro: tratto verticale grigio chiaro lungo ~90 pt a x≈40 pt), ritaglia l'interno e toglie il bianco */
+function sigFromCanvas(cv, S) {
+  const W = cv.width, H = cv.height, px = cv.getContext('2d').getImageData(0, 0, W, H).data;
+  const isBorder = (x, y) => {
+    const i = (y * W + x) * 4, r = px[i], g = px[i + 1], b = px[i + 2];
+    const avg = (r + g + b) / 3;
+    return avg > 140 && avg < 242 && Math.max(r, g, b) - Math.min(r, g, b) < 40;
+  };
+  let top = -1;
+  for (let x = Math.round(40 * S) - 3; x <= Math.round(40 * S) + 3 && top < 0; x++) {
+    let run = 0;
+    for (let y = 0; y < H; y++) {
+      if (isBorder(x, y)) { run++; if (run >= 84 * S) { top = y - run + 1; break; } } else run = 0;
+    }
+  }
+  if (top < 0) return null;
+  const x0 = Math.round(43 * S), x1 = Math.round((40 + 247.5 - 3) * S), y0 = top + Math.round(3 * S), y1 = top + Math.round(87 * S);
+  const w = x1 - x0, h = y1 - y0;
+  const img = cv.getContext('2d').getImageData(x0, y0, w, h), d = img.data;
+  let minX = w, minY = h, maxX = -1, maxY = -1, ink = 0;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = (y * w + x) * 4, lum = (d[i] + d[i + 1] + d[i + 2]) / 3;
+    if (lum > 215) { d[i + 3] = 0; continue; }
+    d[i + 3] = Math.min(255, Math.round((255 - lum) * 1.6));   // bordi morbidi
+    ink++; if (x < minX) minX = x; if (x > maxX) maxX = x; if (y < minY) minY = y; if (y > maxY) maxY = y;
+  }
+  if (ink < 40) return null;   // riquadro vuoto
+  const pad = 4, out = document.createElement('canvas');
+  out.width = maxX - minX + 1 + 2 * pad; out.height = maxY - minY + 1 + 2 * pad;
+  const tmp = document.createElement('canvas'); tmp.width = w; tmp.height = h; tmp.getContext('2d').putImageData(img, 0, 0);
+  out.getContext('2d').drawImage(tmp, minX, minY, maxX - minX + 1, maxY - minY + 1, pad, pad, maxX - minX + 1, maxY - minY + 1);
+  return out.toDataURL('image/png');
 }
 
 /** riaprendo un mandatino: i valori uguali al calcolo restano automatici (si ricalcolano se cambi prezzi) */
