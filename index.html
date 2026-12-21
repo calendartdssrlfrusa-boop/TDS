@@ -1301,6 +1301,7 @@ html.desk #mv-dialog { width: calc(100% - .5rem); height: calc(100dvh - .5rem); 
       <button type="button" class="btn" id="mv-acc">👁 Accettato</button>
       <button type="button" class="btn" id="mv-fat" style="background:#1e8e3e;border-color:#1e8e3e;color:#fff">💶 Fatturato</button>
       <button type="button" class="btn" id="mv-edit">✏️ Modifica e riemetti</button>
+      <button type="button" class="btn" id="mv-todraft">↩️ Rimetti in bozza</button>
       <button type="button" class="btn" id="mv-conv">🔁 Trasforma in mandatino</button>
       <button type="button" class="btn danger" id="mv-del">Elimina</button>
       <button type="button" class="icon-btn sm" id="mv-x" title="Chiudi" data-ico="x"></button>
@@ -1446,7 +1447,7 @@ const QUICK = /^#rapido/i.test(location.hash);
 const DESKTOP = window.chrome?.webview || null;   // presente solo dentro il programma PC
 if (DESKTOP) document.documentElement.classList.add('desk');
 const desk = { ver: null, exportOn: false, busy: false, again: false };   // programma Windows (vedi «copia automatica dei mandatini»)
-const SITE_VERSION = '2026-12-18 · allerte con appuntamento';   // si vede nel menu e nel pannello: serve a capire se la pagina è aggiornata
+const SITE_VERSION = '2026-12-21 · mandatino di nuovo in bozza';   // si vede nel menu e nel pannello: serve a capire se la pagina è aggiornata
 const ANDROID = window.RenkoApp?.notify ? window.RenkoApp : null;   // presente solo dentro l'app Android
 const BASE_URL = location.origin + location.pathname;
 if (QUICK) document.title = 'Renko · Rapido';
@@ -6568,7 +6569,7 @@ function drawMandView() {
     const st = mvStatus(r);
     const who = state.profiles.get(r.author);
     const cl = clientName(r.client_id) || r.data?.['c.name'] || 'Cliente non indicato';
-    const title = r.draft ? 'Bozza di mandatino' : r.kind === 'mandatino' ? `Mandatino ${r.number || ''}` : 'Rapportino';
+    const title = r.draft ? (r.number ? `Bozza del mandatino ${r.number} (rimesso in bozza)` : 'Bozza di mandatino') : r.kind === 'mandatino' ? `Mandatino ${r.number || ''}` : 'Rapportino';
     const el = document.createElement('div');
     el.className = 'mv-row';
     el.innerHTML = `<span class="mv-ico">${r.kind === 'mandatino' ? '📄' : '📝'}</span>
@@ -6580,8 +6581,9 @@ function drawMandView() {
           ${r.converted_to ? ` · ➜ trasformato in <b>Mandatino ${esc(mv.list.find((x) => x.id === r.converted_to)?.number || '')}</b>` : ''}</div>
         ${r.description ? `<div class="mv-desc">${esc(r.description.split('\n').join(' · '))}</div>` : ''}</div>
       <div class="mv-act">${r.draft ? `<button class="btn small primary" data-open>✏️ Finalizza</button>
-        ${isAdmin() || r.author === state.user.id ? '<button class="icon-btn sm" data-del title="Elimina bozza">✕</button>' : ''}` : `
+        ${isAdmin() || (r.author === state.user.id && !r.number) ? '<button class="icon-btn sm" data-del title="Elimina bozza">✕</button>' : ''}` : `
         ${r.kind === 'mandatino' && (isAdmin() || r.author === state.user.id) ? '<button class="btn small" data-edit title="Correggi e riemetti il PDF (stesso numero)">✏️ Modifica</button>' : ''}
+        ${r.kind === 'mandatino' && (isAdmin() || r.author === state.user.id) ? '<button class="btn small" data-todraft title="Torna bozza: si completa sul posto e si finalizza di nuovo (stesso numero)">↩️ In bozza</button>' : ''}
         ${r.kind !== 'mandatino' && !r.converted_to ? '<button class="btn small" data-conv title="Crea un mandatino vero con i dati di questo rapportino">🔁 In mandatino</button>' : ''}
         ${st === 'nuovo' ? '<button class="btn small" data-s="accettato">👁 Accettato</button>' : ''}
         ${st !== 'fatturato' ? '<button class="btn small" data-s="fatturato">💶 Fatturato</button>' : ''}
@@ -6591,6 +6593,7 @@ function drawMandView() {
     el.addEventListener('click', (e) => {
       if (e.target.closest('[data-del]')) { e.stopPropagation(); deleteReport(r); return; }
       if (e.target.closest('[data-edit]')) { e.stopPropagation(); openMandatino({ edit: r }); return; }
+      if (e.target.closest('[data-todraft]')) { e.stopPropagation(); reportToDraft(r); return; }
       if (e.target.closest('[data-conv]')) { e.stopPropagation(); openMandatino({ fromReport: r }); return; }
       const b = e.target.closest('[data-s]');
       if (b) { e.stopPropagation(); setReportStatus(r, b.dataset.s); return; }
@@ -6657,9 +6660,25 @@ function drawMandDialog() {
   $('#mv-fat').hidden = st === 'fatturato';
   $('#mv-del').hidden = !isAdmin();
   $('#mv-edit').hidden = !(r.kind === 'mandatino' && (isAdmin() || r.author === state.user.id));
+  $('#mv-todraft').hidden = $('#mv-edit').hidden || !!r.draft;
   $('#mv-conv').hidden = !(r.kind !== 'mandatino' && !r.converted_to);
 }
 $('#mv-edit').addEventListener('click', () => { const r = mvOpen; $('#mv-dialog').close(); openMandatino({ edit: r }); });
+$('#mv-todraft').addEventListener('click', () => { const r = mvOpen; reportToDraft(r, () => $('#mv-dialog').close()); });
+
+/** mandatino già emesso → di nuovo bozza (es. fatto per sbaglio senza bozza): stesso numero, il PDF si rifà quando lo finalizzi */
+async function reportToDraft(r, after) {
+  const warn = r.status === 'fatturato' ? '\n\n⚠️ È già segnato come FATTURATO: tornerà «nuovo».' : '';
+  if (!confirm(`Rimettere in bozza il mandatino ${r.number}?\nSi potrà completare e firmare sul posto; il numero resta ${r.number}. Il PDF attuale viene tolto finché non lo finalizzi di nuovo.${warn}`)) return;
+  const { data, error } = await sb.from('reports').update({ draft: true, pdf_path: '', status: 'nuovo', invoice_ref: null }).eq('id', r.id).select('*');
+  if (error) return toast(errText(error), true);
+  if (!data?.length) return toast('Lo può rimettere in bozza solo chi l\'ha fatto (o l\'amministratore)', true);
+  if (r.pdf_path) { const rm = await sb.storage.from('archivio').remove([r.pdf_path]); if (rm.error) console.warn('PDF non tolto', rm.error); }
+  after?.();
+  toast(`↩️ Mandatino ${r.number} rimesso in bozza`);
+  await loadMandatini();
+  if (confirm('Vuoi aprirlo adesso per modificarlo?')) openMandatino({ draft: data[0] });
+}
 $('#mv-conv').addEventListener('click', () => { const r = mvOpen; $('#mv-dialog').close(); openMandatino({ fromReport: r }); });
 $('#mv-del').addEventListener('click', () => deleteReport(mvOpen));
 $('#mv-acc').addEventListener('click', () => setReportStatus(mvOpen, 'accettato'));
