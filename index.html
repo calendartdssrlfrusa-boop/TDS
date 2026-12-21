@@ -1447,7 +1447,7 @@ const QUICK = /^#rapido/i.test(location.hash);
 const DESKTOP = window.chrome?.webview || null;   // presente solo dentro il programma PC
 if (DESKTOP) document.documentElement.classList.add('desk');
 const desk = { ver: null, exportOn: false, busy: false, again: false };   // programma Windows (vedi «copia automatica dei mandatini»)
-const SITE_VERSION = '2026-12-21 · mandatino di nuovo in bozza';   // si vede nel menu e nel pannello: serve a capire se la pagina è aggiornata
+const SITE_VERSION = '2026-12-21 · in bozza (corretto)';   // si vede nel menu e nel pannello: serve a capire se la pagina è aggiornata
 const ANDROID = window.RenkoApp?.notify ? window.RenkoApp : null;   // presente solo dentro l'app Android
 const BASE_URL = location.origin + location.pathname;
 if (QUICK) document.title = 'Renko · Rapido';
@@ -6670,7 +6670,7 @@ $('#mv-todraft').addEventListener('click', () => { const r = mvOpen; reportToDra
 async function reportToDraft(r, after) {
   const warn = r.status === 'fatturato' ? '\n\n⚠️ È già segnato come FATTURATO: tornerà «nuovo».' : '';
   if (!confirm(`Rimettere in bozza il mandatino ${r.number}?\nSi potrà completare e firmare sul posto; il numero resta ${r.number}. Il PDF attuale viene tolto finché non lo finalizzi di nuovo.${warn}`)) return;
-  const { data, error } = await sb.from('reports').update({ draft: true, pdf_path: '', status: 'nuovo', invoice_ref: null }).eq('id', r.id).select('*');
+  const { data, error } = await sb.from('reports').update({ draft: true, pdf_path: '', status: 'nuovo', invoice_ref: '' }).eq('id', r.id).select('*');
   if (error) return toast(errText(error), true);
   if (!data?.length) return toast('Lo può rimettere in bozza solo chi l\'ha fatto (o l\'amministratore)', true);
   if (r.pdf_path) { const rm = await sb.storage.from('archivio').remove([r.pdf_path]); if (rm.error) console.warn('PDF non tolto', rm.error); }
